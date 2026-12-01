@@ -8,7 +8,7 @@
     "bun": ">=1.4.4"
   },
   "scripts": {
-    "start": "bun server/main.js",
+    "start": "bun server/db/migrate.js all && bun server/main.js",
     "check": "biome check .",
     "check:staged": "biome check --staged --no-errors-on-unmatched",
     "test": "bun test",

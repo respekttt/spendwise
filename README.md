@@ -2,7 +2,7 @@
 
 **Захист:** [Завдання 1 — DEFENSE.md](DEFENSE.md) · [Завдання 2 — DEFENSE-task2.md](DEFENSE-task2.md) · [Завдання 3 — DEFENSE-task3.md](DEFENSE-task3.md)
 
-Вебінструмент для одного користувача: облік витрат за категоріями, ліміти на 30 днів і звіти. Вимоги — у [`spec.md`](spec.md), маршрути й формати — у [`specs/api-contract.md`](specs/api-contract.md), схема БД — у [`server/db/schema.sql`](server/db/schema.sql), стандарти й ADR — у [`standards/`](standards/).
+Вебінструмент для одного користувача: облік витрат за категоріями, ліміти на 30 днів і звіти. Вимоги — у [`spec.md`](spec.md), маршрути й формати — у [`specs/api-contract.md`](specs/api-contract.md), схема БД — міграції в [`server/db/migrations/`](server/db/migrations/) (ADR 014), стандарти й ADR — у [`standards/`](standards/).
 
 Поточний стан: API витрат, категорій і звітів працює на SQLite (`bun:sqlite`); in-memory сховище лишається тестовим дублером, і ті самі HTTP-тести проходять на обох (ADR 007). UI ще не оновлено під API.
 
@@ -22,9 +22,11 @@ bun install
 
 ```bash
 bun run start
-# або
+# або без міграцій індексів і даних (так стартує контейнер, ADR 014)
 bun server/main.js
 ```
+
+`bun run start` = `bun server/db/migrate.js all && bun server/main.js`: спершу всі незастосовані міграції, потім сервер. Окремі кроки — `bun server/db/migrate.js schema|seed|index|data|all`, резервна копія — `bun server/db/migrate.js backup <шлях>` (`VACUUM INTO`, файла за шляхом не має існувати).
 
 Сервер слухає `http://127.0.0.1:3000`. Перевірка: `curl http://127.0.0.1:3000/version`.
 
@@ -51,7 +53,7 @@ DB_PATH=./task2.db bun run start          # bash
 $env:DB_PATH = 'C:\data\task2.db'; bun run start   # PowerShell
 ```
 
-На старті сервер відкриває файл, виконує [`schema.sql`](server/db/schema.sql) (створює відсутні таблиці й «Інше»), перевіряє `PRAGMA foreign_keys = 1` і що «Інше» одна. Будь-яка помилка — рядок `fatal` `database unavailable` і код виходу 1 до `listen()`. Демо-даних робоча БД не отримує. БД, створена раніше як `spendwise.db` у робочій папці, сама не підхопиться: вкажіть її в `DB_PATH`.
+На старті сервер відкриває файл, застосовує незастосовані міграції видів `schema` і `seed` з [`server/db/migrations/`](server/db/migrations/) (таблиці й «Інше»; номери застосованих — у таблиці `schema_migrations`), перевіряє `PRAGMA foreign_keys = 1` і що «Інше» одна. Будь-яка помилка — рядок `fatal` `database unavailable` і код виходу 1 до `listen()`. Демо-даних робоча БД не отримує. БД, створена раніше як `spendwise.db` у робочій папці, сама не підхопиться: вкажіть її в `DB_PATH`.
 
 Якщо інший процес тримає файл БД (наприклад, `sqlite3` CLI з відкритою транзакцією), сервер повторює операцію до 5 разів і віддає `503` з `Retry-After: 1` (ADR 010).
 
@@ -119,9 +121,10 @@ server/
     logging.js     withLog і мапа RESULTS: рядок `db operation` для кожного методу (ADR 009)
     sqlite/        SQL за specs/db.md, переклад кодів SQLite у доменні помилки
     memory/        in-memory дублер з тими самими методами (тести)
-  db/index.js      openDb(path, { busyTimeoutMs }), openCheckedDb — перевірка старту (ADR 008)
+  db/index.js      openDb(path, { busyTimeoutMs, kinds }), openCheckedDb — перевірка старту (ADR 008, 014)
   db/transaction.js  BEGIN IMMEDIATE / DEFERRED, захист від async-функцій, ретраї на SQLITE_BUSY (ADR 010)
-  db/schema.sql    схема БД
+  db/migrate.js    runner міграцій і CLI (ADR 014)
+  db/migrations/   NNNN-<вид>-<назва>.sql: schema, seed, index, data
 public/            статичний UI
 tests/             тести Bun: unit/, integration/, e2e/, helpers/ (ADR 011)
 ```
