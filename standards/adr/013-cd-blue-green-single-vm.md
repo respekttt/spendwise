@@ -67,7 +67,8 @@
 |---|---|
 | Мережа | одна user-defined bridge `spendwise` |
 | `spendwise-blue`, `spendwise-green` | без опублікованих портів; bind mount `/srv/spendwise/data:/data` (локальний диск); `--restart unless-stopped` |
-| `caddy` | офіційний образ з точною версією; **єдиний** контейнер з `-p 80:80 -p 443:443`; `--restart unless-stopped`; admin API лише всередині контейнера |
+| `/srv/spendwise/data` | власник — UID і GID користувача, від якого працює процес в образі (визначається один раз `docker run --rm <образ> id`); інакше каталог, створений від root, SQLite не зможе писати |
+| `caddy` | офіційний образ з точною версією; **єдиний** контейнер з `-p 80:80 -p 443:443`; `--restart unless-stopped`; admin API лише всередині контейнера; томи `/srv/spendwise/caddy/data:/data` і `/srv/spendwise/caddy/config:/config`, щоб сертифікати переживали перезапуск і перестворення контейнера (без них кожен перезапуск запитує новий сертифікат і витрачає ліміт Let's Encrypt) |
 | Перемикач | `/srv/spendwise/upstream.caddy` — один рядок `reverse_proxy spendwise-<колір>:3000`, підключений у `Caddyfile` через `import` |
 | Стан агента | `/srv/spendwise/state`: активний колір і digest його образу |
 
@@ -76,11 +77,14 @@
 1. `docker pull ghcr.io/respekttt/spendwise:main`; digest той самий, що в `state` → лише незастосовані міграції даних (ADR 014) і вихід.
 2. Резервна копія: `VACUUM INTO` через активний контейнер у `/srv/spendwise/data/backups/`, лишаються 5 останніх.
 3. Неактивний колір перестворюється з новим образом і стартує; структура й seed застосовуються на старті (ADR 014).
-4. Чекати `GET /ready` → `200` до 60 с (`docker exec` у новий контейнер, бо його порт назовні закритий).
+4. Чекати `GET /ready` → `200` до 60 с: `docker exec <колір> bun -e` з `fetch('http://127.0.0.1:3000/ready')` і кодом виходу `0` лише для `200`. Порт кольору назовні закритий, а `curl` чи `wget` в образі `oven/bun` не гарантовані; Bun в образі є завжди.
 5. Міграції індексів у новому контейнері (ADR 014).
 6. Перезаписати `upstream.caddy`, `caddy reload`; записати `state`.
 7. Почекати 10 с, поки старий колір доробить запити, `docker stop -t 30` старого: `SIGTERM` → `/ready` = `503`, `app.close()`. Зупинений вручну контейнер з `unless-stopped` після перезавантаження машини не стартує.
 8. Міграції даних (ADR 014).
+9. Прибрати старі образи: видалити образи `ghcr.io/respekttt/spendwise`, крім образу активного кольору й попереднього (для відкату), потім `docker image prune -f` для образів без тегів. Диск машини — 28 ГБ, і без цього кожен деплой лишає ще один образ.
+
+**Перший запуск** (немає `state` і жодного кольору): агент запускає `blue`, чекає `/ready` (крок 4), застосовує індекси (крок 5), записує `upstream.caddy` і `state`, робить `caddy reload`. Кроків 2 і 7 немає: копіювати й зупиняти нічого. До цього моменту `upstream.caddy`, створений під час встановлення, містить `respond 503`: Caddy без файла для `import` не стартував би. Staging ще не існує, тож це не порушує сценарій 5.
 
 Невдача на кроках 3–5 → новий колір зупиняється, `upstream.caddy` і `state` не змінюються, причина — у `journalctl -u spendwise-agent`, вихід з кодом `1`. Наступна спроба — коли з'явиться інший digest.
 
@@ -109,7 +113,8 @@
 
 ### Подальші дії
 
-- `Dockerfile`, `.dockerignore`, `deploy/agent.sh`, `deploy/Caddyfile`, unit-файли systemd, інструкція встановлення в `deploy/README.md`.
+- `Dockerfile`, `.dockerignore`, `deploy/agent.sh`, `deploy/Caddyfile`, unit-файли systemd, інструкція встановлення в `deploy/README.md`: каталоги й власник `data/`, томи Caddy, запуск `caddy`, увімкнення таймера.
+- **Одноразовий ручний крок після першого `publish`:** пакет GHCR створюється приватним; в налаштуваннях пакета зробити його публічним і пов'язати з репозиторієм. Без цього VM без облікових даних образ не стягне. Записати в `deploy/README.md` і перевірити анонімним `docker pull` з машини.
 - `shellcheck deploy/agent.sh` у job `lint` (ADR 012).
 - `GET /ready` у контракті (spec, розд. 6.1).
 - На staging: сценарії 4–9 spec, вивід — у `docs/`; адреса staging — у README.
