@@ -1,6 +1,6 @@
 # ADR 012: CI окремими jobs, перевірка Conventional Commits власним скриптом і ruleset для `main`
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-01
 - **Related spec:** `specs/ci-cd.md`, розд. 2, 3; ВП-1, ВП-2; критерії 1–5
 - **Related ADR:** 004, 005, 011, 013
@@ -48,7 +48,7 @@
 
 **Розбивка.** `.github/workflows/ci.yml` з jobs `lint`, `test-unit`, `test-integration`, `test-e2e`, `build`, `image`, `commits`, `publish` (варіант 2). Назви jobs — постійні, саме вони стоять в ruleset.
 
-- `lint` → `bun run check`; `test-*` → `bun run test:unit|test:integration|test:e2e`; `build` → `bun run build`. Скрипти не змінюються; `bun run ci` лишається локальною командою (ADR 005).
+- `lint` → `bun run check` і `shellcheck deploy/*.sh` (агент і допоміжні скрипти ADR 013; `shellcheck` у `ubuntu-latest` є, а якщо зникне з образу runner-а — `apt-get install shellcheck` у тому самому job); `test-*` → `bun run test:unit|test:integration|test:e2e`; `build` → `bun run build`. Скрипти не змінюються; `bun run ci` лишається локальною командою (ADR 005).
 - `image` → `docker build` з `--build-arg GIT_SHA`, потім контейнер на порожній БД у тимчасовому каталозі: `GET /ready` → `200`, `GET /version` → той самий SHA. Збірка образу описана в ADR 013.
 - `publish` → лише на `push` у `main`, `needs` від усіх інших jobs; публікує образ (ADR 013). Лише в ньому `permissions: packages: write`; на рівні workflow — `contents: read`.
 - `continue-on-error` заборонено. Сторонні actions, крім `actions/checkout` і `oven-sh/setup-bun` (вже є), не додаються: Docker і `git` на `ubuntu-latest` є.
