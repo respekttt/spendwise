@@ -1,0 +1,3 @@
+# Під час встановлення копіюється як /srv/spendwise/caddy/etc/upstream.caddy: без файла для import
+# Caddy не стартує. Перший запуск агента замінює його на `reverse_proxy spendwise-blue:3000` (ADR 013).
+respond "starting" 503

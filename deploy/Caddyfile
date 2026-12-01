@@ -1,0 +1,13 @@
+# Caddy перед кольорами spendwise (ADR 013, «HTTPS», «Розкладка на VM»).
+# Лежить у /srv/spendwise/caddy/etc/ разом з upstream.caddy; у контейнер монтується каталог цілим.
+# Admin API лишається на типовому localhost:2019 усередині контейнера: ним користується `caddy reload`.
+
+# Автоматичний HTTPS (Let's Encrypt); HTTP на цьому імені Caddy перенаправляє на HTTPS.
+74-152-54-45.sslip.io {
+	import /etc/caddy/upstream.caddy
+}
+
+# Запасний шлях без сертифіката: HTTP за IP, без перенаправлення.
+http://74.152.54.45 {
+	import /etc/caddy/upstream.caddy
+}
