@@ -91,15 +91,22 @@ git config core.hooksPath .githooks
 
 ## CI
 
-Workflow — [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (GitHub Actions). Запускається на кожен `push` і `pull_request` на `ubuntu-latest`, з правами лише `contents: read`:
+Workflow — [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (GitHub Actions, ADR 012). Запускається на `pull_request` у `main` і `push` у `main`, права на рівні workflow — лише `contents: read`. Кожна перевірка — окремий job; назви jobs стоять у ruleset `main`, тож змінюються лише разом з ним:
 
-1. checkout репозиторію;
-2. встановлення Bun через `oven-sh/setup-bun` — версія береться з `package.json` (`packageManager: "bun@1.4.4"`, та сама, що локально), окремо в workflow не дублюється;
-3. `bun install --frozen-lockfile` — залежності строго за `bun.lock`;
-4. `GIT_SHA=$(git rev-parse --short HEAD)` записується в `$GITHUB_ENV`, тож усі наступні кроки бачать цю змінну, і `GET /version` у тестах повертає саме її (див. «Змінні оточення»);
-5. `bun run ci` — Biome, усі тести, збірка.
+| Job | Що робить |
+|---|---|
+| `lint` | `bun run check` |
+| `test-unit` | `bun run test:unit` |
+| `test-integration` | `bun run test:integration` |
+| `test-e2e` | `bun run test:e2e` |
+| `build` | `bun run build` |
+| `image` | `docker build --build-arg GIT_SHA=<короткий SHA>`, контейнер без томів: `GET /ready` → `200` до 30 с, `GET /version` = SHA; контейнер видаляється навіть після провалу |
+| `commits` | лише PR: `bun scripts/check-commits.js <base>..<head>` (Conventional Commits) |
+| `publish` | лише `push` у `main` після всіх jobs, крім `commits`: образ у `ghcr.io/respekttt/spendwise` з тегами `<повний SHA>` і `main`; єдиний job з `packages: write` |
 
-Локальний еквівалент — `bun run ci`. Результат видно на вкладці **Actions** репозиторію; завдання не Done, поки job не зелений для останнього коміту гілки.
+Bun ставиться через `oven-sh/setup-bun` з версією з `package.json` (`packageManager`), залежності — `bun install --frozen-lockfile`. `GIT_SHA` — `git rev-parse --short HEAD`; у PR це SHA тестового merge-коміту GitHub.
+
+Локальний еквівалент перевірок коду — `bun run ci`. Образ локально: `docker build --build-arg GIT_SHA=$(git rev-parse --short HEAD) -t spendwise .`, запуск — `docker run --rm -p 127.0.0.1:3000:3000 spendwise`.
 
 ### Кінці рядків
 
@@ -108,8 +115,10 @@ Workflow — [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (GitHub Acti
 ## Структура
 
 ```text
-.github/workflows/ci.yml  CI (GitHub Actions)
-.githooks/pre-commit      pre-commit hook
+.github/workflows/ci.yml  CI (GitHub Actions), окремі jobs
+Dockerfile                образ застосунку (ADR 013)
+scripts/check-commits.js  перевірка Conventional Commits (CI і hook commit-msg)
+.githooks/                pre-commit і commit-msg hooks
 server/
   main.js          точка входу: env, версія, відкриття й перевірка БД → createSqliteStore → createApp → listen
   app.js           фабрика createApp({ store, now, version, logger }); БД не відкриває
