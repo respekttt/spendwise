@@ -95,7 +95,7 @@ Workflow — [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (GitHub Acti
 
 | Job | Що робить |
 |---|---|
-| `lint` | `bun run check` |
+| `lint` | `bun run check`; `shellcheck deploy/*.sh` (агент деплою) |
 | `test-unit` | `bun run test:unit` |
 | `test-integration` | `bun run test:integration` |
 | `test-e2e` | `bun run test:e2e` |
