@@ -1,6 +1,6 @@
 # ADR 013: CD — образ у GHCR, агент на VM за pull-моделлю, Caddy і blue-green на одній машині
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-01
 - **Related spec:** `specs/ci-cd.md`, розд. 4, 6; ВП-4…ВП-7; критерії 4–6, 10–14
 - **Related ADR:** 008, 010, 012, 014
@@ -75,7 +75,7 @@
 **Агент** (варіант 1): `deploy/agent.sh`, systemd `spendwise-agent.service` (oneshot) і `.timer` (`OnBootSec=30s`, `OnUnitActiveSec=60s`); один запуск за раз (`flock`). На кожен запуск:
 
 1. `docker pull ghcr.io/respekttt/spendwise:main`; digest той самий, що в `state` → лише незастосовані міграції даних (ADR 014) і вихід.
-2. Резервна копія: `VACUUM INTO` через активний контейнер у `/srv/spendwise/data/backups/`, лишаються 5 останніх.
+2. Резервна копія: `docker exec <активний колір> bun server/db/migrate.js backup /data/backups/<час>-<SHA>.db` (`VACUUM INTO`, ADR 014) у `/srv/spendwise/data/backups/`, лишаються 5 останніх.
 3. Неактивний колір перестворюється з новим образом і стартує; структура й seed застосовуються на старті (ADR 014).
 4. Чекати `GET /ready` → `200` до 60 с: `docker exec <колір> bun -e` з `fetch('http://127.0.0.1:3000/ready')` і кодом виходу `0` лише для `200`. Порт кольору назовні закритий, а `curl` чи `wget` в образі `oven/bun` не гарантовані; Bun в образі є завжди.
 5. Міграції індексів у новому контейнері (ADR 014).
