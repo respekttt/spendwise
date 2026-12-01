@@ -50,7 +50,7 @@
 
 - `lint` → `bun run check` і `shellcheck deploy/*.sh` (агент і допоміжні скрипти ADR 013; `shellcheck` у `ubuntu-latest` є, а якщо зникне з образу runner-а — `apt-get install shellcheck` у тому самому job); `test-*` → `bun run test:unit|test:integration|test:e2e`; `build` → `bun run build`. Скрипти не змінюються; `bun run ci` лишається локальною командою (ADR 005).
 - `image` → `docker build` з `--build-arg GIT_SHA`, потім контейнер на порожній БД у тимчасовому каталозі: `GET /ready` → `200`, `GET /version` → той самий SHA. Збірка образу описана в ADR 013.
-- `publish` → лише на `push` у `main`, `needs` від усіх інших jobs; публікує образ (ADR 013). Лише в ньому `permissions: packages: write`; на рівні workflow — `contents: read`.
+- `publish` → лише на `push` у `main`, `needs: [lint, test-unit, test-integration, test-e2e, build, image]`; публікує образ (ADR 013). **Без `commits`:** `commits` запускається лише на `pull_request`, на `push` у `main` він пропущений (`skipped`), а job із пропущеною залежністю GitHub Actions за замовчуванням теж пропускає — `publish` не запустився б ніколи. Коміти, що потрапили в `main`, уже пройшли `commits` у PR (ruleset). Умову `if: always() && …` з переліком дозволених статусів відкинуто: її легко зламати, і помилка видна лише після мерджу. Лише в ньому `permissions: packages: write`; на рівні workflow — `contents: read`.
 - `continue-on-error` заборонено. Сторонні actions, крім `actions/checkout` і `oven-sh/setup-bun` (вже є), не додаються: Docker і `git` на `ubuntu-latest` є.
 
 **Коміти** (варіант 3). `scripts/check-commits.js`:
@@ -79,7 +79,7 @@ Job `commits` запускається лише на `pull_request`: у `main` �
 
 - У PR видно сім окремих статусів; червоний показує, що зламалось, без читання логу.
 - Жодної нової залежності; той самий скрипт перевіряє коміт локально й у CI.
-- `publish` фізично не може стартувати, поки хоч одна перевірка червона (`needs`).
+- `publish` фізично не може стартувати, поки хоч одна перевірка коду на коміті `main` червона (`needs`).
 - Налаштування захисту видно рев'юеру й відтворювані з файла.
 
 ### Негативні / компроміси
