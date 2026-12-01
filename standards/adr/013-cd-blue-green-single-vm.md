@@ -15,7 +15,7 @@
 - **Машина** (spec, розд. 4): `74.152.54.45`, Ubuntu 24.04.5 LTS, Docker 29.10.1, 887 МіБ RAM + 2 ГіБ swap, `ufw` відкриває 22, 80, 443.
 - **Docker обходить `ufw`:** трафік на опубліковані порти контейнерів перенаправляється в таблиці `nat` раніше, ніж до нього доходять правила `ufw` ([Docker Docs, «Packet filtering and firewalls»](https://docs.docker.com/engine/network/packet-filtering-firewalls/)).
 - **Два процеси на одному файлі** — уже розв'язаний випадок: `busy_timeout = 0`, ретраї, `503` з `Retry-After` (ADR 010), перевірено з другим процесом під `BEGIN IMMEDIATE`.
-- **GHCR:** новий пакет приватний, публічний пакет тягнеться без автентифікації; пакет, пов'язаний з репозиторієм до першої публікації, успадковує його доступ для workflows ([GitHub Docs, «Configuring a package's access control and visibility»](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility)).
+- **GHCR:** новий пакет приватний, публічний пакет тягнеться без автентифікації; пакет, пов'язаний з репозиторієм до першої публікації, успадковує його доступ для workflows ([GitHub Docs, «Configuring a package's access control and visibility»](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility)). **Перевірено 2026-12-01:** після першого `publish` (`ce48aa6`) маніфест `ghcr.io/respekttt/spendwise:main` віддається з анонімним токеном (`200`), тобто пакет одразу публічний — найімовірніше, успадкував видимість публічного репозиторію через `LABEL org.opencontainers.image.source`; документація описує інакше, тож це спостереження, а не гарантія.
 - **Traefik** з Docker-провайдером знімає з маршрутизації контейнери без статусу `healthy`, і це навмисна поведінка ([traefik/traefik #7732](https://github.com/traefik/traefik/issues/7732)). Отже, коли обидва кольори здорові, Traefik ділить трафік між ними.
 - **Caddy:** зміна конфігурації через admin API чи `caddy reload` — без простою; якщо нова конфігурація хибна, стара повертається без простою ([Caddy, «API»](https://caddyserver.com/docs/api)). Caddy сам отримує сертифікати Let's Encrypt.
 - **Let's Encrypt:** до 50 сертифікатів на зареєстрований домен за 7 днів, домен визначається за Public Suffix List ([Let's Encrypt, «Rate Limits»](https://letsencrypt.org/docs/rate-limits/)). Чи є `sslip.io` у Public Suffix List, я не перевірив; якщо ні, ліміт ділять усі користувачі `sslip.io`.
@@ -114,7 +114,7 @@
 ### Подальші дії
 
 - `Dockerfile`, `.dockerignore`, `deploy/agent.sh`, `deploy/Caddyfile`, unit-файли systemd, інструкція встановлення в `deploy/README.md`: каталоги й власник `data/`, томи Caddy, запуск `caddy`, увімкнення таймера.
-- **Одноразовий ручний крок після першого `publish`:** пакет GHCR створюється приватним; в налаштуваннях пакета зробити його публічним і пов'язати з репозиторієм. Без цього VM без облікових даних образ не стягне. Записати в `deploy/README.md` і перевірити анонімним `docker pull` з машини.
+- ~~Ручний крок «зробити пакет GHCR публічним»~~ не знадобився: пакет доступний анонімно одразу після першого `publish` (Context, «GHCR»). Анонімний `docker pull` з машини лишається кроком перевірки в `deploy/README.md`: якщо видимість колись зміниться, агент не стягне образ.
 - `shellcheck deploy/agent.sh` у job `lint` (ADR 012).
 - `GET /ready` у контракті (spec, розд. 6.1).
 - На staging: сценарії 4–9 spec, вивід — у `docs/`; адреса staging — у README.
