@@ -69,7 +69,8 @@
 | `spendwise-blue`, `spendwise-green` | без опублікованих портів; bind mount `/srv/spendwise/data:/data` (локальний диск); `--restart unless-stopped` |
 | `/srv/spendwise/data` | власник — UID і GID користувача, від якого працює процес в образі (визначається один раз `docker run --rm <образ> id`); інакше каталог, створений від root, SQLite не зможе писати |
 | `caddy` | офіційний образ з точною версією; **єдиний** контейнер з `-p 80:80 -p 443:443`; `--restart unless-stopped`; admin API лише всередині контейнера; томи `/srv/spendwise/caddy/data:/data` і `/srv/spendwise/caddy/config:/config`, щоб сертифікати переживали перезапуск і перестворення контейнера (без них кожен перезапуск запитує новий сертифікат і витрачає ліміт Let's Encrypt) |
-| Перемикач | `/srv/spendwise/upstream.caddy` — один рядок `reverse_proxy spendwise-<колір>:3000`, підключений у `Caddyfile` через `import` |
+| Перемикач | `/srv/spendwise/caddy/etc/upstream.caddy` — один рядок `reverse_proxy spendwise-<колір>:3000`, підключений у `Caddyfile` через `import`. `Caddyfile` лежить у тому самому каталозі, і в контейнер `caddy` монтується **каталог** (`/srv/spendwise/caddy/etc:/etc/caddy`), не окремі файли: файл, змонтований окремо, Docker прив'язує до inode, і після `mv` на хості контейнер бачив би старий вміст |
+| Власник `/srv/spendwise`, `caddy/etc/` | користувач, від якого працює агент: він пише `state`, lock-файл і `upstream.caddy`. Власник `data/` — окремо, користувач образу (рядок вище) |
 | Стан агента | `/srv/spendwise/state`: активний колір і digest його образу |
 
 **Агент** (варіант 1): `deploy/agent.sh`, systemd `spendwise-agent.service` (oneshot) і `.timer` (`OnBootSec=30s`, `OnUnitActiveSec=60s`); один запуск за раз (`flock`). На кожен запуск:
