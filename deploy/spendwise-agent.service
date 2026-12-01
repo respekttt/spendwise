@@ -1,0 +1,11 @@
+# Агент деплою (ADR 013). Встановлення — deploy/README.md: @AGENT_USER@ замінюється
+# на користувача з групи docker (не root), який володіє /srv/spendwise і caddy/etc/.
+[Unit]
+Description=spendwise deploy agent (blue-green, ADR 013)
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+User=@AGENT_USER@
+ExecStart=/opt/spendwise/agent.sh

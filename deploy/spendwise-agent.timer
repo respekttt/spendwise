@@ -1,0 +1,10 @@
+# Опитування реєстру (ADR 013): перший запуск через 30 с після завантаження, далі — 60 с після попереднього.
+[Unit]
+Description=spendwise deploy agent timer
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=60s
+
+[Install]
+WantedBy=timers.target
