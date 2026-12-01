@@ -59,7 +59,7 @@
 
 **Реєстр:** GHCR, публічний пакет `ghcr.io/respekttt/spendwise`, пов'язаний з репозиторієм (`LABEL org.opencontainers.image.source`). `publish` (ADR 012) публікує теги `<повний SHA>` і `main`. VM тягне образи без облікових даних.
 
-**Образ:** багатоетапний `Dockerfile` на офіційному образі `oven/bun` з версією з `packageManager`; лише `bun install --production`, `server/`, `public/`; без `tests/`, `.git`, файлів БД. `ARG GIT_SHA` → `ENV GIT_SHA`. Процес — не root; `HOST=0.0.0.0`, `PORT=3000`, `DB_PATH=/data/spendwise.db`.
+**Образ:** багатоетапний `Dockerfile` на офіційному образі `oven/bun` з версією з `packageManager`; лише `bun install --production`, `server/`, `public/`; без `tests/`, `.git`, файлів БД. `ARG GIT_SHA` → `ENV GIT_SHA`. Процес — не root; `HOST=0.0.0.0`, `PORT=3000`, `DB_PATH=/data/spendwise.db`. Команда — `bun server/main.js`, не `bun run start` (ADR 014: на старті лише структура й seed).
 
 **Розкладка на VM** (`/srv/spendwise/`, усі файли — з `deploy/` у репозиторії):
 
