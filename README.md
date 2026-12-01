@@ -28,7 +28,7 @@ bun server/main.js
 
 `bun run start` = `bun server/db/migrate.js all && bun server/main.js`: спершу всі незастосовані міграції, потім сервер. Окремі кроки — `bun server/db/migrate.js schema|seed|index|data|all`, резервна копія — `bun server/db/migrate.js backup <шлях>` (`VACUUM INTO`, файла за шляхом не має існувати).
 
-Сервер слухає `http://127.0.0.1:3000`. Перевірка: `curl http://127.0.0.1:3000/version`.
+Сервер слухає `http://127.0.0.1:3000`. Перевірка: `curl http://127.0.0.1:3000/version`; готовність для деплою — `GET /ready` (`200 ready` або `503`).
 
 ### Змінні оточення
 

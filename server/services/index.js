@@ -1,6 +1,7 @@
 import { createCategoriesService } from './categories.js';
 import { createExpensesService } from './expenses.js';
 import { createIdempotency } from './idempotency.js';
+import { createReadinessService } from './readiness.js';
 import { createReportsService } from './reports.js';
 
 /**
@@ -13,5 +14,6 @@ export function createServices(deps) {
     expenses: createExpensesService(all),
     categories: createCategoriesService(all),
     reports: createReportsService(all),
+    readiness: createReadinessService(all),
   };
 }

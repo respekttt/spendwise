@@ -71,6 +71,8 @@ export function createMemoryStore({
     categories: withLog(logger, 'categories', createCategoriesRepo(db)),
     expenses: withLog(logger, 'expenses', createExpensesRepo(db)),
     idempotencyKeys: withLog(logger, 'idempotencyKeys', createIdempotencyKeysRepo(db)),
+    // Міграцій немає: схема завжди «готова» (ADR 014, GET /ready).
+    schemaVersion: () => ({ applied: 0, expected: 0 }),
   };
 }
 
