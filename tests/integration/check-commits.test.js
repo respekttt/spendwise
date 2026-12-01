@@ -7,9 +7,15 @@ import { join, resolve } from 'node:path';
 
 const script = resolve(import.meta.dir, '../../scripts/check-commits.js');
 let dir;
+// Без змінних git (GIT_INDEX_FILE, GIT_DIR, …): у pre-commit hook часткового коміту
+// GIT_INDEX_FILE вказує на тимчасовий індекс основного репозиторію, і git у тимчасовому
+// репозиторії взяв би чужий індекс (так само, як у version.test.js).
+const env = Object.fromEntries(
+  Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')),
+);
 
 function git(...args) {
-  const result = Bun.spawnSync(['git', ...args], { cwd: dir });
+  const result = Bun.spawnSync(['git', ...args], { cwd: dir, env });
   if (result.exitCode !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr}`);
   return result.stdout.toString().trim();
 }
@@ -23,7 +29,7 @@ function commit(message, file = 'a.txt') {
 }
 
 const check = (arg) => {
-  const result = Bun.spawnSync([process.execPath, script, arg], { cwd: dir });
+  const result = Bun.spawnSync([process.execPath, script, arg], { cwd: dir, env });
   return { code: result.exitCode, out: result.stdout.toString() };
 };
 
