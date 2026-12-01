@@ -139,3 +139,5 @@
 **Місячний звіт:** `{ "month": "2026-10", "total", "categories": [...] }` — без `limits`, `limit_amount`, `spent`, `remaining`, `exceeded_by`.
 
 **`GET /version`:** `Content-Type: text/plain`, тіло — короткий SHA (наприклад `a1b2c3d`). Визначається під час старту: зі змінної `GIT_SHA` (CI передає в неї вивід `git rev-parse --short HEAD`), інакше з `git rev-parse --short HEAD`; якщо обидва джерела недоступні — `unknown` з кодом `200`.
+
+**`GET /ready`:** для проксі й агента деплою, а не для клієнтів. `200`, `Content-Type: text/plain`, тіло `ready` — структурні міграції й seed застосовано, найбільша застосована версія видів `schema`/`seed` **не нижча** за очікувану кодом, `SELECT 1` до БД проходить. `503`, тіло `{ "error": "…" }` — будь-яка з умов не виконана (зокрема `SQLITE_BUSY`) або процес отримав `SIGTERM` і завершує роботу; `Retry-After` не ставиться. До БД лише читає; кожен виклик логує не вище `debug`.
