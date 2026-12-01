@@ -4,6 +4,7 @@
 - **Date:** 2026-11-19
 - **Related spec:** `spec.md`, ВП-5, ВП-6, сценарії 8, 10, критерії 11, 13, 17
 - **Related ADR:** 003, 007, 008, 009
+- **Уточнено:** [ADR 014](014-versioned-migrations.md) — `server/db/schema.sql` замінено версійованими міграціями `server/db/migrations/`; згадки `schema.sql` нижче описують стан на момент рішення.
 
 ## Context
 
