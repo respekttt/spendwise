@@ -1,6 +1,6 @@
 # БД: запити, транзакції, помилки — Expense Tracker
 
-Доповнює [`spec.md`](../spec.md) і [`api-contract.md`](api-contract.md). Схема (джерело істини) — [`server/db/schema.sql`](../server/db/schema.sql). Рішення: межі транзакцій і шари — ADR 007; `bun:sqlite`, з'єднання, старт — ADR 008; ідемпотентність і ретраї — ADR 010.
+Доповнює [`spec.md`](../spec.md) і [`api-contract.md`](api-contract.md). Схема (джерело істини) — міграції [`server/db/migrations/`](../server/db/migrations/), застосовані по черзі; правила — ADR 014. Рішення: межі транзакцій і шари — ADR 007; `bun:sqlite`, з'єднання, старт — ADR 008; ідемпотентність і ретраї — ADR 010; міграції — ADR 014.
 
 Файл описує SQLite-реалізацію сховища (`server/repositories/sqlite/`, `server/db/`). In-memory реалізація (ADR 007) має ті самі методи й ту саму поведінку без SQL; винятки — `ON DELETE RESTRICT` і `SQLITE_BUSY`, яких у неї немає.
 
@@ -37,7 +37,7 @@ erDiagram
 
 ### Таблиця ключів ідемпотентності (ADR 010)
 
-Додається в `schema.sql`:
+Міграція `0001-schema-initial.sql`:
 
 ```sql
 CREATE TABLE IF NOT EXISTS idempotency_keys (
@@ -74,7 +74,7 @@ CREATE INDEX IF NOT EXISTS idempotency_keys_created_at ON idempotency_keys (crea
 ```sql
 PRAGMA foreign_keys = ON;
 PRAGMA busy_timeout = 0;        -- ADR 010: чекання лише через асинхронні ретраї
--- schema.sql: CREATE TABLE / INDEX IF NOT EXISTS, вставка «Інше», якщо її немає
+-- міграції schema і seed (ADR 014); на час міграцій busy_timeout = 5000, потім 0
 PRAGMA foreign_keys;                               -- має бути 1
 SELECT id FROM categories WHERE is_default = 1;   -- рівно один рядок
 ```
@@ -82,7 +82,7 @@ SELECT id FROM categories WHERE is_default = 1;   -- рівно один ряд�
 Перевірка до `listen()`, по кроках:
 
 1. Відкрити файл. Неіснуючий каталог явно заданого `DB_PATH` → `SQLITE_CANTOPEN`.
-2. Виконати `schema.sql`. Файл, що не є БД → `SQLITE_NOTADB`.
+2. Застосувати незастосовані міграції `schema` і `seed` (ADR 014). Файл, що не є БД → `SQLITE_NOTADB`; змінена застосована міграція чи невідомий менший номер → помилка старту.
 3. `PRAGMA foreign_keys` повертає `1`.
 4. «Інше» існує рівно в одному екземплярі (критерій 9).
 
@@ -260,7 +260,7 @@ R1 і R2 обслуговує той самий запит, один метод 
 | `SQLITE_CONSTRAINT_CHECK`, `SQLITE_CONSTRAINT_NOTNULL` | будь-який запис: валідація пропустила невалідне значення | ні | — | `500` (баг) |
 | `SQLITE_CONSTRAINT_UNIQUE` на `categories_single_default`, `SQLITE_CONSTRAINT_PRIMARYKEY` на `idempotency_keys` | лише через баг: пошук у тій самій транзакції мав це виключити | ні | — | `500` (баг) |
 | `SQLITE_FULL`, `SQLITE_READONLY`, `SQLITE_IOERR*`, `SQLITE_CORRUPT` | під час роботи | ні | — | `500`; сервер працює далі |
-| `SQLITE_CANTOPEN`, `SQLITE_NOTADB`, помилка `schema.sql` | старт | ні | — | процес завершується, код `≠ 0` |
+| `SQLITE_CANTOPEN`, `SQLITE_NOTADB`, помилка міграції | старт | ні | — | процес завершується, код `≠ 0` |
 
 - Доменні помилки без власного коду SQLite: `NotFoundError` (`404`) — `RETURNING` дав 0 рядків; `IdempotencyMismatchError` (`422`) — ключ з іншим хешем.
 - Помилка без рядка в таблиці перекидається як є й дає `500`.

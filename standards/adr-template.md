@@ -61,3 +61,7 @@
 - [ADR 008 — доступ до SQLite: одне з'єднання `bun:sqlite`, перевірка на старті](adr/008-sqlite-connection-and-startup.md); уточнює ADR 004.
 - [ADR 009 — контекст запиту через `AsyncLocalStorage` і `mixin()` pino](adr/009-request-context-als.md).
 - [ADR 010 — поведінка на збоях: `Idempotency-Key` для `POST` і ретраї на `SQLITE_BUSY`](adr/010-idempotency-and-busy-retries.md).
+- [ADR 011 — рівні тестів, одна команда й мутаційне тестування StrykerJS](adr/011-testing-levels-and-mutation.md).
+- [ADR 012 — CI окремими jobs, перевірка Conventional Commits, ruleset для `main`](adr/012-ci-jobs-commits-main-protection.md).
+- [ADR 013 — CD: образ у GHCR, агент на VM, Caddy, blue-green на одній машині](adr/013-cd-blue-green-single-vm.md).
+- [ADR 014 — версійовані міграції SQLite; уточнює ADR 008](adr/014-versioned-migrations.md).

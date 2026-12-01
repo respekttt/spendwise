@@ -71,13 +71,15 @@ export function createMemoryStore({
     categories: withLog(logger, 'categories', createCategoriesRepo(db)),
     expenses: withLog(logger, 'expenses', createExpensesRepo(db)),
     idempotencyKeys: withLog(logger, 'idempotencyKeys', createIdempotencyKeysRepo(db)),
+    // Міграцій немає: схема завжди «готова» (ADR 014, GET /ready).
+    schemaVersion: () => ({ applied: 0, expected: 0 }),
   };
 }
 
 function initialState({ categories = [], expenses = [] }, now) {
   const rows = categories.map((c) => ({ ...c, name_normalized: normalizeCategoryName(c.name) }));
   const maxId = (list) => list.reduce((max, row) => Math.max(max, row.id), 0);
-  // Як schema.sql: «Інше» створюється, якщо її немає.
+  // Як seed-міграція 0002: «Інше» створюється, якщо її немає.
   if (!rows.some((c) => c.is_default)) {
     const id = maxId(rows) + 1;
     rows.push({ id, ...DEFAULT_CATEGORY, name_normalized: normalizeCategoryName('Інше') });

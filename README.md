@@ -2,7 +2,7 @@
 
 **Захист:** [Завдання 1 — DEFENSE.md](DEFENSE.md) · [Завдання 2 — DEFENSE-task2.md](DEFENSE-task2.md) · [Завдання 3 — DEFENSE-task3.md](DEFENSE-task3.md)
 
-Вебінструмент для одного користувача: облік витрат за категоріями, ліміти на 30 днів і звіти. Вимоги — у [`spec.md`](spec.md), маршрути й формати — у [`specs/api-contract.md`](specs/api-contract.md), схема БД — у [`server/db/schema.sql`](server/db/schema.sql), стандарти й ADR — у [`standards/`](standards/).
+Вебінструмент для одного користувача: облік витрат за категоріями, ліміти на 30 днів і звіти. Вимоги — у [`spec.md`](spec.md), маршрути й формати — у [`specs/api-contract.md`](specs/api-contract.md), схема БД — міграції в [`server/db/migrations/`](server/db/migrations/) (ADR 014), стандарти й ADR — у [`standards/`](standards/).
 
 Поточний стан: API витрат, категорій і звітів працює на SQLite (`bun:sqlite`); in-memory сховище лишається тестовим дублером, і ті самі HTTP-тести проходять на обох (ADR 007). UI ще не оновлено під API.
 
@@ -22,11 +22,13 @@ bun install
 
 ```bash
 bun run start
-# або
+# або без міграцій індексів і даних (так стартує контейнер, ADR 014)
 bun server/main.js
 ```
 
-Сервер слухає `http://127.0.0.1:3000`. Перевірка: `curl http://127.0.0.1:3000/version`.
+`bun run start` = `bun server/db/migrate.js all && bun server/main.js`: спершу всі незастосовані міграції, потім сервер. Окремі кроки — `bun server/db/migrate.js schema|seed|index|data|all`, резервна копія — `bun server/db/migrate.js backup <шлях>` (`VACUUM INTO`, файла за шляхом не має існувати).
+
+Сервер слухає `http://127.0.0.1:3000`. Перевірка: `curl http://127.0.0.1:3000/version`; готовність для деплою — `GET /ready` (`200 ready` або `503`).
 
 ### Змінні оточення
 
@@ -51,7 +53,7 @@ DB_PATH=./task2.db bun run start          # bash
 $env:DB_PATH = 'C:\data\task2.db'; bun run start   # PowerShell
 ```
 
-На старті сервер відкриває файл, виконує [`schema.sql`](server/db/schema.sql) (створює відсутні таблиці й «Інше»), перевіряє `PRAGMA foreign_keys = 1` і що «Інше» одна. Будь-яка помилка — рядок `fatal` `database unavailable` і код виходу 1 до `listen()`. Демо-даних робоча БД не отримує. БД, створена раніше як `spendwise.db` у робочій папці, сама не підхопиться: вкажіть її в `DB_PATH`.
+На старті сервер відкриває файл, застосовує незастосовані міграції видів `schema` і `seed` з [`server/db/migrations/`](server/db/migrations/) (таблиці й «Інше»; номери застосованих — у таблиці `schema_migrations`), перевіряє `PRAGMA foreign_keys = 1` і що «Інше» одна. Будь-яка помилка — рядок `fatal` `database unavailable` і код виходу 1 до `listen()`. Демо-даних робоча БД не отримує. БД, створена раніше як `spendwise.db` у робочій папці, сама не підхопиться: вкажіть її в `DB_PATH`.
 
 Якщо інший процес тримає файл БД (наприклад, `sqlite3` CLI з відкритою транзакцією), сервер повторює операцію до 5 разів і віддає `503` з `Retry-After: 1` (ADR 010).
 
@@ -83,19 +85,28 @@ Hook лежить у `.githooks/pre-commit` і запускає Biome (staged), 
 git config core.hooksPath .githooks
 ```
 
+Той самий каталог дає hook `.githooks/commit-msg`: він перевіряє повідомлення коміту на Conventional Commits тим самим скриптом, що й CI (`bun scripts/check-commits.js`, ADR 012).
+
 Не обходьте hook через `git commit --no-verify` без задокументованої причини.
 
 ## CI
 
-Workflow — [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (GitHub Actions). Запускається на кожен `push` і `pull_request` на `ubuntu-latest`, з правами лише `contents: read`:
+Workflow — [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (GitHub Actions, ADR 012). Запускається на `pull_request` у `main` і `push` у `main`, права на рівні workflow — лише `contents: read`. Кожна перевірка — окремий job; назви jobs стоять у ruleset `main`, тож змінюються лише разом з ним:
 
-1. checkout репозиторію;
-2. встановлення Bun через `oven-sh/setup-bun` — версія береться з `package.json` (`packageManager: "bun@1.4.4"`, та сама, що локально), окремо в workflow не дублюється;
-3. `bun install --frozen-lockfile` — залежності строго за `bun.lock`;
-4. `GIT_SHA=$(git rev-parse --short HEAD)` записується в `$GITHUB_ENV`, тож усі наступні кроки бачать цю змінну, і `GET /version` у тестах повертає саме її (див. «Змінні оточення»);
-5. `bun run ci` — Biome, усі тести, збірка.
+| Job | Що робить |
+|---|---|
+| `lint` | `bun run check` |
+| `test-unit` | `bun run test:unit` |
+| `test-integration` | `bun run test:integration` |
+| `test-e2e` | `bun run test:e2e` |
+| `build` | `bun run build` |
+| `image` | `docker build --build-arg GIT_SHA=<короткий SHA>`, контейнер без томів: `GET /ready` → `200` до 30 с, `GET /version` = SHA; контейнер видаляється навіть після провалу |
+| `commits` | лише PR: `bun scripts/check-commits.js <base>..<head>` (Conventional Commits) |
+| `publish` | лише `push` у `main` після всіх jobs, крім `commits`: образ у `ghcr.io/respekttt/spendwise` з тегами `<повний SHA>` і `main`; єдиний job з `packages: write` |
 
-Локальний еквівалент — `bun run ci`. Результат видно на вкладці **Actions** репозиторію; завдання не Done, поки job не зелений для останнього коміту гілки.
+Bun ставиться через `oven-sh/setup-bun` з версією з `package.json` (`packageManager`), залежності — `bun install --frozen-lockfile`. `GIT_SHA` — `git rev-parse --short HEAD`; у PR це SHA тестового merge-коміту GitHub.
+
+Локальний еквівалент перевірок коду — `bun run ci`. Образ локально: `docker build --build-arg GIT_SHA=$(git rev-parse --short HEAD) -t spendwise .`, запуск — `docker run --rm -p 127.0.0.1:3000:3000 spendwise`.
 
 ### Кінці рядків
 
@@ -104,8 +115,10 @@ Workflow — [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (GitHub Acti
 ## Структура
 
 ```text
-.github/workflows/ci.yml  CI (GitHub Actions)
-.githooks/pre-commit      pre-commit hook
+.github/workflows/ci.yml  CI (GitHub Actions), окремі jobs
+Dockerfile                образ застосунку (ADR 013)
+scripts/check-commits.js  перевірка Conventional Commits (CI і hook commit-msg)
+.githooks/                pre-commit і commit-msg hooks
 server/
   main.js          точка входу: env, версія, відкриття й перевірка БД → createSqliteStore → createApp → listen
   app.js           фабрика createApp({ store, now, version, logger }); БД не відкриває
@@ -117,9 +130,10 @@ server/
     logging.js     withLog і мапа RESULTS: рядок `db operation` для кожного методу (ADR 009)
     sqlite/        SQL за specs/db.md, переклад кодів SQLite у доменні помилки
     memory/        in-memory дублер з тими самими методами (тести)
-  db/index.js      openDb(path, { busyTimeoutMs }), openCheckedDb — перевірка старту (ADR 008)
+  db/index.js      openDb(path, { busyTimeoutMs, kinds }), openCheckedDb — перевірка старту (ADR 008, 014)
   db/transaction.js  BEGIN IMMEDIATE / DEFERRED, захист від async-функцій, ретраї на SQLITE_BUSY (ADR 010)
-  db/schema.sql    схема БД
+  db/migrate.js    runner міграцій і CLI (ADR 014)
+  db/migrations/   NNNN-<вид>-<назва>.sql: schema, seed, index, data
 public/            статичний UI
 tests/             тести Bun: unit/, integration/, e2e/, helpers/ (ADR 011)
 ```

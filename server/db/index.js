@@ -1,24 +1,21 @@
 import { Database } from 'bun:sqlite';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-
-// Шлях відносно цього модуля, а не поточної директорії процесу.
-const schemaPath = fileURLToPath(new URL('./schema.sql', import.meta.url));
+import { KINDS, migrate, STARTUP_KINDS } from './migrate.js';
 
 /**
- * Відкриває з'єднання з SQLite за ADR 008: `foreign_keys`, `busy_timeout`, `schema.sql`.
- * schema.sql ідемпотентний, тож повторне відкриття тієї ж БД нічого не дублює.
+ * Відкриває з'єднання з SQLite (ADR 008, ADR 014): `foreign_keys`, `busy_timeout`, міграції видів `kinds`.
+ * Застосовані міграції не виконуються вдруге, тож повторне відкриття тієї ж БД нічого не дублює.
+ * За замовчуванням — усі чотири види, щоб схема в тестах збігалася з робочою.
  * @param {string} path шлях до файла БД або `:memory:`
- * @param {{ busyTimeoutMs?: number }} [options] ADR 010: `0`, чекання лише через ретраї
+ * @param {{ busyTimeoutMs?: number, kinds?: string[] }} [options] ADR 010: `0`, чекання лише через ретраї
  * @returns {Database}
  */
-export function openDb(path, { busyTimeoutMs = 0 } = {}) {
+export function openDb(path, { busyTimeoutMs = 0, kinds = KINDS } = {}) {
   const db = new Database(path, { create: true, strict: true });
   try {
     // Прагми діють лише на поточне з'єднання, тому виконуються для кожного.
     db.run('PRAGMA foreign_keys = ON');
     db.run(`PRAGMA busy_timeout = ${Math.trunc(Number(busyTimeoutMs))}`);
-    db.run(readFileSync(schemaPath, 'utf8'));
+    migrate(db, kinds);
   } catch (error) {
     db.close();
     throw error;
@@ -27,15 +24,17 @@ export function openDb(path, { busyTimeoutMs = 0 } = {}) {
 }
 
 /**
- * Перевірка БД на старті (ADR 008, чотири кроки): відкрити файл, виконати схему,
+ * Перевірка БД на старті (ADR 008, ADR 014): відкрити файл, застосувати `schema` і `seed`
+ * з `busy_timeout = 5000` (до listen() чекання нікого не блокує), повернути `0` (ADR 010),
  * `PRAGMA foreign_keys = 1`, «Інше» рівно одна. Кидає помилку, процес не завершує.
  * @param {string} path
- * @param {{ busyTimeoutMs?: number }} [options]
  * @returns {Database} відкрите й перевірене з'єднання
  */
-export function openCheckedDb(path, options) {
-  const db = openDb(path, options); // кроки 1–2: SQLITE_CANTOPEN, SQLITE_NOTADB, помилка схеми
+export function openCheckedDb(path) {
+  // SQLITE_CANTOPEN, SQLITE_NOTADB, помилка міграції
+  const db = openDb(path, { busyTimeoutMs: 5000, kinds: STARTUP_KINDS });
   try {
+    db.run('PRAGMA busy_timeout = 0');
     verifyDb(db);
   } catch (error) {
     db.close();

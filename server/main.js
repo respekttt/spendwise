@@ -71,7 +71,14 @@ if (import.meta.main) {
   logger.info({ dbPath }, 'database opened');
 
   const store = createSqliteStore({ db, now, logger });
-  const app = createApp({ store, now, logger, version: resolveVersion() });
+  let shuttingDown = false;
+  const app = createApp({
+    store,
+    now,
+    logger,
+    version: resolveVersion(),
+    isShuttingDown: () => shuttingDown,
+  });
   app.addHook('onClose', () => db.close());
 
   try {
@@ -83,6 +90,7 @@ if (import.meta.main) {
 
   for (const signal of ['SIGINT', 'SIGTERM']) {
     process.on(signal, async () => {
+      shuttingDown = true; // GET /ready → 503 для запитів, що ще дійдуть до закриття
       await app.close();
       process.exit(0);
     });

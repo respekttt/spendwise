@@ -58,7 +58,7 @@ describe('ініціалізація БД', () => {
     custom.close();
   });
 
-  test('schema.sql створює idempotency_keys з індексом за created_at', () => {
+  test('міграції створюють idempotency_keys з індексом за created_at', () => {
     const db = openDb(':memory:');
     const names = db
       .query("SELECT name FROM sqlite_master WHERE tbl_name = 'idempotency_keys'")

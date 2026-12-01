@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-12
 - **Related spec:** `spec.md`, розд. 2 «Архітектура та компоненти»
+- **Уточнено:** [ADR 014](014-versioned-migrations.md) — `server/db/schema.sql` замінено версійованими міграціями `server/db/migrations/`; згадки `schema.sql` нижче описують стан на момент рішення.
 
 ## Context
 

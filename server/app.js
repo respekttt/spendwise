@@ -8,6 +8,7 @@ import { registerErrorHandlers } from './errors.js';
 import { createLogger } from './logger.js';
 import { categoryRoutes } from './routes/categories.js';
 import { expenseRoutes } from './routes/expenses.js';
+import { readyRoutes } from './routes/ready.js';
 import { reportRoutes } from './routes/reports.js';
 import { versionRoutes } from './routes/version.js';
 import { createServices } from './services/index.js';
@@ -25,6 +26,7 @@ const PROCESS_ID = /^[A-Za-z0-9._:-]{1,64}$/;
  * @param {() => Date} [options.now] годинник (ADR 003); маршрути рахують `today = kyivToday(now())`
  * @param {string} [options.version] значення для `GET /version`; визначає його `server/main.js`
  * @param {import('pino').Logger} [options.logger] той самий екземпляр, що й у сховищі (ADR 009)
+ * @param {() => boolean} [options.isShuttingDown] `true` після SIGTERM: `GET /ready` → `503`; задає `server/main.js`
  * @returns {import('fastify').FastifyInstance}
  */
 export function createApp({
@@ -32,6 +34,7 @@ export function createApp({
   now = () => new Date(),
   version = 'unknown',
   logger = createLogger({ level: 'silent' }),
+  isShuttingDown = () => false,
 } = {}) {
   if (!store) throw new TypeError('createApp: store обов’язковий (ADR 007)');
 
@@ -77,6 +80,7 @@ export function createApp({
   app.register(categoryRoutes, { services });
   app.register(reportRoutes, { services });
   app.register(versionRoutes, { version });
+  app.register(readyRoutes, { services, isShuttingDown });
 
   return app;
 }

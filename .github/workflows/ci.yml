@@ -1,31 +1,141 @@
-# CI за standards/checklist.md, рядок «CI»: ті самі перевірки, що й `bun run ci` локально.
+# CI окремими jobs (ADR 012, spec ci-cd розд. 2). Назви jobs — контракт з ruleset `main`:
+# перейменування лише разом з ruleset і docs/ruleset-main.json. Локальний еквівалент — `bun run ci`.
 name: CI
 
 on:
-  push:
   pull_request:
+    branches: [main]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
-  ci:
+  lint:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Install Bun
-        uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
         with:
           # Єдине джерело версії — package.json (`packageManager`, точна версія).
           bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run check
 
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
+  test-unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run test:unit
 
+  test-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
       - name: Set GIT_SHA
         run: echo "GIT_SHA=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
+      - run: bun run test:integration
 
-      - name: Biome, tests, build
-        run: bun run ci
+  test-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: Set GIT_SHA
+        run: echo "GIT_SHA=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
+      - run: bun run test:e2e
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set GIT_SHA
+        run: echo "GIT_SHA=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
+      - name: Build image
+        run: docker build --build-arg GIT_SHA="$GIT_SHA" -t spendwise:ci .
+      - name: Container on empty DB — /ready, /version
+        run: |
+          # Без томів: БД створюється з нуля в /data образу.
+          docker run -d --name spendwise-ci -p 127.0.0.1:3000:3000 spendwise:ci
+          for _ in $(seq 1 30); do
+            if [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/ready)" = 200 ]; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "${ready:-0}" != 1 ]; then
+            echo "GET /ready не дав 200 за 30 с"
+            exit 1
+          fi
+          version="$(curl -fsS http://127.0.0.1:3000/version)"
+          echo "GET /version → $version, очікується $GIT_SHA"
+          [ "$version" = "$GIT_SHA" ]
+      - name: Stop container
+        if: always()
+        run: |
+          docker logs spendwise-ci || true
+          docker rm -f spendwise-ci || true
+
+  commits:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - name: Conventional Commits
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: bun scripts/check-commits.js "$BASE..$HEAD"
+
+  publish:
+    # Без `commits` у needs: на push він пропущений, і publish не запустився б ніколи (ADR 012).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [lint, test-unit, test-integration, test-e2e, build, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/respekttt/spendwise
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set GIT_SHA
+        run: echo "GIT_SHA=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
+      - name: Log in to GHCR
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+      - name: Build and push
+        run: |
+          docker build --build-arg GIT_SHA="$GIT_SHA" -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:main" .
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker push "$IMAGE:main"

@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-05
 - **Related spec:** `spec.md`, розд. 3 «Назви», критерій 4
+- **Уточнено:** [ADR 014](014-versioned-migrations.md) — `server/db/schema.sql` замінено версійованими міграціями `server/db/migrations/`; згадки `schema.sql` нижче описують стан на момент рішення.
 
 ## Context
 

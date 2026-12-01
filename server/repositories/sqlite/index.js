@@ -1,4 +1,5 @@
 // SQLite-сховище (ADR 007, 008): ті самі методи й межі, що й in-memory. З'єднання відкриває викликач.
+import { appliedVersion, expectedVersion } from '../../db/migrate.js';
 import { createTransactions } from '../../db/transaction.js';
 import { withLog } from '../logging.js';
 import { createCategoriesRepo } from './categories.js';
@@ -29,11 +30,14 @@ function guarded(db, repo, methods) {
  * @param {number[]} [options.delays] паузи ретраїв; лише для тестів (ADR 010)
  */
 export function createSqliteStore({ db, now = () => new Date(), logger = silentLogger, delays }) {
+  const expected = expectedVersion();
   const repo = (name, methods) => withLog(logger, name, guarded(db, name, methods));
   return {
     ...createTransactions(db, { logger, delays }),
     categories: repo('categories', createCategoriesRepo(db)),
     expenses: repo('expenses', createExpensesRepo(db, now)),
     idempotencyKeys: repo('idempotencyKeys', createIdempotencyKeysRepo(db)),
+    // Для GET /ready (ADR 014): лише читання поза межею й без рядка `db operation` на info.
+    schemaVersion: () => ({ applied: appliedVersion(db), expected }),
   };
 }

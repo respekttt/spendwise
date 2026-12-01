@@ -34,7 +34,7 @@ export function memoryLogger(level = 'silent') {
 }
 
 /**
- * Вставляє набір у свіжу БД після schema.sql з явними `id`, як `initialState` in-memory сховища.
+ * Вставляє набір у свіжу БД після міграцій з явними `id`, як `initialState` in-memory сховища.
  * «Інше» вже створена схемою з `id = 1`, тож пропускається; набір мусить мати її теж з `id = 1`.
  */
 export function seedSqlite(db, { categories = [], expenses = [] }, now) {

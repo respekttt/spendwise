@@ -26,6 +26,7 @@ export const MESSAGES = Object.freeze({
   routeNotFound: 'Маршрут не знайдено',
   internal: 'Внутрішня помилка сервера',
   clientErrorFallback: 'Некоректний запит',
+  notReady: 'Сервіс не готовий приймати запити',
 });
 
 /** Тексти для `4xx`, які може повернути сам Fastify. Решта `4xx` — `clientErrorFallback`. */
