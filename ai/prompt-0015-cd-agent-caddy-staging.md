@@ -36,7 +36,7 @@
    - `/ready` — `docker exec <колір> bun -e` з `fetch('http://127.0.0.1:3000/ready')`, код `0` лише для `200`; таймаут 60 с;
    - резервна копія — `docker exec <активний> bun server/db/migrate.js backup /data/backups/<UTC-час>-<короткий SHA>.db`, лишаються 5 останніх;
    - індекси — `docker exec <новий> bun server/db/migrate.js index` після `/ready`, до перемикання; дані — `… data` після перемикання і на кожному запуску без нового digest;
-   - перемикання — запис `upstream.caddy` через тимчасовий файл і `mv`, потім `docker exec caddy caddy reload --config /etc/caddy/Caddyfile`; якщо `reload` упав — повернути попередній `upstream.caddy` і завершити з кодом `1`;
+   - перемикання — запис `$ROOT/caddy/etc/upstream.caddy` через тимчасовий файл у тому самому каталозі і `mv`, потім `docker exec caddy caddy reload --config /etc/caddy/Caddyfile`; якщо `reload` упав — повернути попередній `upstream.caddy` і завершити з кодом `1`;
    - стан — `$ROOT/state` (`ACTIVE=…`, `DIGEST=…`, `PREVIOUS_DIGEST=…`), запис через тимчасовий файл і `mv`;
    - старий колір — пауза 10 с, `docker stop -t 30`; не видаляти (ADR 013, крок 7);
    - очищення образів — крок 9: лишити активний і попередній digest;
@@ -44,8 +44,8 @@
 4. **systemd:** `deploy/spendwise-agent.service` (`Type=oneshot`, `ExecStart=/opt/spendwise/agent.sh`, `User=` — користувач з групи `docker`, не root; ім'я — змінна в `deploy/README.md`) і `deploy/spendwise-agent.timer` (`OnBootSec=30s`, `OnUnitActiveSec=60s`).
 5. **`shellcheck deploy/*.sh`** окремим кроком у job `lint` (ADR 012). Перевір у лозі CI, що `shellcheck` у runner-і є; якщо немає — `apt-get install` у тому самому job. Інших змін у CI немає.
 6. **`deploy/README.md`** — інструкція встановлення для Ubuntu 24.04, від порожньої машини до першого деплою, кожна команда окремо:
-   - каталоги `/srv/spendwise/{data,data/backups,caddy/data,caddy/config}`, власник `data/` — UID:GID з `docker run --rm <образ> id` (агент 0014 бачив `1000`; команда однаково в інструкції);
-   - мережа `spendwise`; контейнер `caddy` (офіційний образ, **точна** версія, яку ти перевірив на Docker Hub), `-p 80:80 -p 443:443`, томи Caddy, `Caddyfile` і `upstream.caddy`, `--restart unless-stopped`;
+   - каталоги `/srv/spendwise/{data,data/backups,caddy/data,caddy/config,caddy/etc}`; власник `/srv/spendwise` і `caddy/etc/` — користувач агента (крок 4), власник `data/` — UID:GID з `docker run --rm <образ> id` (агент 0014 бачив `1000`; команда однаково в інструкції). Обидва власники записуються явно, навіть якщо UID збігаються;
+   - мережа `spendwise`; `Caddyfile` і `upstream.initial.caddy` (як `upstream.caddy`) — у `/srv/spendwise/caddy/etc/`; контейнер `caddy` (офіційний образ, **точна** версія, яку ти перевірив на Docker Hub), `-p 80:80 -p 443:443`, томи `caddy/data:/data`, `caddy/config:/config` і **каталог** `caddy/etc:/etc/caddy`, `--restart unless-stopped`;
    - перевірка анонімного pull: `docker logout ghcr.io; docker pull ghcr.io/respekttt/spendwise:main`;
    - `agent.sh` → `/opt/spendwise/`, unit-файли, `systemctl enable --now spendwise-agent.timer`, `journalctl -u spendwise-agent -f`;
    - як оновити `deploy/` на машині (вручну, ADR 013), як відкотитися на попередній digest;
@@ -73,9 +73,10 @@
 3. **`set -e` і `docker exec`.** Опитування `/ready` очікує ненульові коди, поки колір стартує; цикл не має обриватися на першому.
 4. **Невдача не чіпає трафік.** На кроках 3–5 — жодних змін `upstream.caddy` і `state`; новий колір зупиняється й видаляється.
 5. **`caddy reload` атомарний,** але файл `upstream.caddy` — ні: пиши через `mv`.
-6. **Час.** Ім'я резервної копії й рядки логу — UTC, без пробілів у назві файла.
-7. **Windows.** `blue-green-check.js` має працювати в PowerShell; `deploy/*.sh` і unit-файли — з кінцями рядків LF (перевір `.gitattributes`).
-8. **Тестові дані.** `blue-green-check.js` пише в БД staging; позначка в `description` дозволяє їх знайти.
+6. **Монтуй каталог, не файл.** `mv` створює новий inode; файл, змонтований в контейнер окремо (`-v …/upstream.caddy:/etc/caddy/upstream.caddy`), прив'язаний до старого inode, тож `caddy reload` прочитав би старий upstream, трафік не перемкнувся б, а агент вважав би, що все вдалося. Тому `caddy/etc:/etc/caddy` цілим каталогом (ADR 013, «Розкладка»). Після `reload` агент перевіряє `docker exec caddy cat /etc/caddy/upstream.caddy`: там має бути новий колір, інакше відкат і код `1`.
+7. **Час.** Ім'я резервної копії й рядки логу — UTC, без пробілів у назві файла.
+8. **Windows.** `blue-green-check.js` має працювати в PowerShell; `deploy/*.sh` і unit-файли — з кінцями рядків LF (перевір `.gitattributes`).
+9. **Тестові дані.** `blue-green-check.js` пише в БД staging; позначка в `description` дозволяє їх знайти.
 
 ## Як працювати
 
