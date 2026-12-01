@@ -48,7 +48,7 @@
    - `permissions: contents: read` на рівні workflow; `packages: write` лише в `publish`;
    - `commits` — лише на `pull_request`, checkout з `fetch-depth: 0`;
    - `image` — `docker build --build-arg GIT_SHA=<короткий SHA>`, контейнер без томів, опитування `/ready` до 30 с, потім `/version` дорівнює SHA; контейнер зупиняється навіть після провалу;
-   - `publish` — лише `push` у `main`, `needs` від усіх інших jobs, `docker login ghcr.io` з `GITHUB_TOKEN`, теги `ghcr.io/respekttt/spendwise:<повний SHA>` і `:main`;
+   - `publish` — лише `push` у `main`, `needs: [lint, test-unit, test-integration, test-e2e, build, image]` — **без `commits`**: на `push` він пропущений, і `publish` з такою залежністю не запустився б ніколи (ADR 012); `docker login ghcr.io` з `GITHUB_TOKEN`, теги `ghcr.io/respekttt/spendwise:<повний SHA>` і `:main`;
    - нових сторонніх actions не додавай; `continue-on-error` заборонено;
    - `shellcheck` **поки не додавай**: скриптів у `deploy/` ще немає, його додає 0015.
 
