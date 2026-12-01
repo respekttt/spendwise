@@ -83,6 +83,8 @@ Hook лежить у `.githooks/pre-commit` і запускає Biome (staged), 
 git config core.hooksPath .githooks
 ```
 
+Той самий каталог дає hook `.githooks/commit-msg`: він перевіряє повідомлення коміту на Conventional Commits тим самим скриптом, що й CI (`bun scripts/check-commits.js`, ADR 012).
+
 Не обходьте hook через `git commit --no-verify` без задокументованої причини.
 
 ## CI

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Conventional Commits (ADR 012): той самий скрипт, що й job `commits` у CI.
+exec bun scripts/check-commits.js "$1"
