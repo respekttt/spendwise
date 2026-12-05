@@ -512,7 +512,7 @@ RemotePort TcpTestSucceeded
       3000            False
       2019            False
 
-$ docker ps -a --format '{{.Names}}	{{.Ports}}	{{.Status}}'   # після [9]
+$ docker ps -a --format '{{.Names}}\t{{.Ports}}\t{{.Status}}'   # після [9]
 spendwise-green	3000/tcp	Up About a minute
 spendwise-blue		Exited (0) About a minute ago
 caddy	0.0.0.0:80->80/tcp, [::]:80->80/tcp, 0.0.0.0:443->443/tcp, [::]:443->443/tcp, 443/udp, 2019/tcp	Up 6 minutes
