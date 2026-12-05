@@ -112,6 +112,13 @@ Bun ставиться через `oven-sh/setup-bun` з версією з `pack
 
 `.gitattributes` задає `* text=auto eol=lf`: у робочій копії всі текстові файли мають LF навіть на Windows з `core.autocrlf=true`. Інакше Biome (очікує LF) падає на чистому checkout у Windows, хоча в CI на Linux проходить. Якщо у старому клоні файли досі з CRLF, оновіть їх після pull: `git rm --cached -r -q . && git reset --hard` (втратите незакомічені зміни — спершу закомітьте їх).
 
+## Staging
+
+- **HTTPS:** <https://74-152-54-45.sslip.io>
+- **HTTP:** <http://74.152.54.45> (запасний шлях, якщо сертифікат не видадуть)
+
+Кожен коміт у `main` після зеленого CI стає версією staging: `publish` кладе образ у GHCR, агент на VM раз на 60 с тягне тег `main` і розгортає його blue-green (ADR 013). Яка версія зараз — `curl https://74-152-54-45.sslip.io/version` (короткий SHA коміту `main`). Встановлення й відкат — [`deploy/README.md`](deploy/README.md), перевірка сценаріїв — [`docs/staging-check.md`](docs/staging-check.md).
+
 ## Структура
 
 ```text
