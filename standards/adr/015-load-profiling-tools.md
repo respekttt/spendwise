@@ -15,7 +15,7 @@
 - **Генератор має бути поза VM** (spec, розд. 6): на машині з 2 vCPU він забирав би CPU в застосунку.
 - **Відкрита модель.** У k6 виконавці `constant-arrival-rate` і `ramping-arrival-rate` запускають ітерації із заданою частотою; якщо вільного віртуального користувача немає, ітерація не надсилається й рахується в `dropped_iterations`: на початку тесту це брак VU, пізніше — ознака, що система сповільнилась ([k6, «Dropped iterations»](https://grafana.com/docs/k6/next/using-k6/scenarios/concepts/dropped-iterations.md); [«Ramping arrival rate»](https://grafana.com/docs/k6/next/using-k6/scenarios/executors/ramping-arrival-rate.md)).
 - **oha** має ліміт частоти (`-q`) і корекцію затримки від coordinated omission (`--latency-correction`), але один метод на прогін і випадковий вибір URL з файла без ваг ([hatoo/oha](https://github.com/hatoo/oha)): суміш `GET`/`POST`/`PUT`/`DELETE` з тілами й пулами id ним не описати.
-- **Профіль CPU в Bun:** `--cpu-prof` пише `.cpuprofile` для Chrome DevTools, `--cpu-prof-md` — markdown; ім'я й каталог — `--cpu-prof-name`, `--cpu-prof-dir`; прапорці можна передати через `BUN_OPTIONS` ([Bun, «Benchmarking»](https://bun.com/docs/project/benchmarking.md)). Мінімальної версії сторінка не називає.
+- **Профіль CPU в Bun:** `--cpu-prof` пише `.cpuprofile` для Chrome DevTools, `--cpu-prof-md` — markdown; ім'я й каталог — `--cpu-prof-name`, `--cpu-prof-dir`; прапорці можна передати через `BUN_OPTIONS` ([Bun, «Benchmarking»](https://bun.com/docs/project/benchmarking.md)). Мінімальної версії сторінка не називає. **Перевірено 2026-12-05** на Bun 1.4.4: `--cpu-prof`, `--cpu-prof-md`, `--cpu-prof-dir` і передача через `BUN_OPTIONS` працюють, записано `.cpuprofile` і `.md`.
 - **Образ** містить лише `server/` і `public/` (`Dockerfile`, ADR 013): скриптів засіву й вимірювань у ньому немає. Процес у контейнері — `bun` з UID 1000, БД — `/data/spendwise.db`.
 - **Статистика сканування** SQLite (`.scanstats on` у CLI `sqlite3`) працює лише в збірці з `SQLITE_ENABLE_STMT_SCANSTATUS`; чи так зібрано SQLite в `bun:sqlite` і в пакеті `sqlite3` Ubuntu, не перевірено.
 - **Затримка сервера** вже є в логах: Fastify додає `responseTime` до рядка `request completed`, а `X-Process-Id` генератора стає `bpId` у кожному рядку (ADR 009).
@@ -45,7 +45,7 @@
 
 1. **Одноразовий контейнер з тим самим образом** і змонтованими `scripts/` (як `docs/staging-check.md`, сценарій 8): той самий Bun і `bun:sqlite`, що в застосунку, нічого не додається в образ.
 2. **Скрипт засіву в образі.** Зручно, але образ виробничої версії отримує код, потрібний лише для вимірювань.
-3. **Засів через API.** Реалістично, але 100 000 `POST` — довго, і БД залежить від таймінгу (`created_at`), тобто не байт у байт.
+3. **Засів через API.** Реалістично, але 100 000 `POST` — довго, і вміст БД залежить від таймінгу (`created_at`), тобто не відтворюється.
 
 ### Кількість прочитаних рядків (ВП-6)
 
@@ -54,7 +54,7 @@
 
 ### Lighthouse (ВП-7)
 
-1. **Lighthouse CLI** (`npx lighthouse`, Node 22 уже є) з Chrome на моїй машині: mobile за замовчуванням, desktop — `--preset=desktop`; звіт HTML і JSON у файл.
+1. **Lighthouse CLI** (`npx lighthouse@<точна версія>`, Node 22 уже є) з Chrome на моїй машині: mobile за замовчуванням, desktop — `--preset=desktop`; звіт HTML і JSON у файл.
 2. **Вкладка Lighthouse у DevTools.** Без встановлення, але вручну й без версії в машинному звіті.
 
 ## Decision
@@ -63,22 +63,33 @@
 
 - Скрипт `perf/load.js`: один сценарій на запуск, обраний змінною `SCENARIO` (`typical`, `peak`, `growth`, `routes`, `soak`), виконавці `constant-arrival-rate` (Н1, Н3, Н4, Н5) і `ramping-arrival-rate` (Н2, сходинки spec 3.2);
 - суміш — зважений вибір маршруту на ітерацію за таблицею spec 3.1; кожен запит з тегом `route` і `X-Process-Id: perf-<мітка>-<n>`;
-- пули id для `PUT` і `DELETE` (spec 3.1) генератор бере з файла, який пише засів; `DELETE`-пул ділиться між VU без повторів;
+- пули id для `PUT` і `DELETE` (spec 3.1) генератор бере з файла, який пише засів, у `SharedArray`; `DELETE` без повторів — індекс `exec.scenario.iterationInTest` (глобальний номер ітерації) у пулі `DELETE`, тож ділити пул між VU не треба;
 - `summaryTrendStats` з `p(50)`, `p(95)`, `p(99)`, `max`; підсумок `handleSummary` — JSON у `perf/results/<мітка>/` (поза git);
 - прогін недійсний, якщо: `dropped_iterations > 0` на сходинках до межі, будь-який `404` (spec 3.1), різні `GET /version` на початку й наприкінці (k6 `setup` і `teardown`);
 - `preAllocatedVUs` з запасом, щоб брак VU не плутати з перевантаженням сервера; CPU машини генератора записується (spec, критерій 6).
 
+**Межа Н2** (spec 5.2): k6 бачить лише клієнта, а межа — за p95 сервера. Тому `peak` проходить усі сходинки; `thresholds` з `abortOnFail` — лише аварійна зупинка за клієнтськими ознаками spec (`http_req_failed` > 5 %, `dropped_iterations` > 50 % ітерацій сходинки). Межа визначається після прогону: k6 записує в підсумок час початку кожної сходинки, `server-latency.js` рахує p95 сервера по вікнах сходинок, частку помилок і досягнуту частоту — з підсумку k6 по сходинках (тег `stage`).
+
 **Затримка сервера:** `perf/server-latency.js` (Bun) читає рядки `request completed` з виводу `docker logs` за проміжок прогону, відбирає за `bpId` з префіксом мітки, рахує p50/p95/p99 `responseTime` за маршрутом.
+
+**Логи staging** — ручний крок у сеансі SSH, бо `make load` машини не чіпає: контейнер — з `state` (`ACTIVE`; таймер на час серії зупинено, тож колір не зміниться), час — UTC початку й кінця з підсумку k6:
+
+```bash
+ACTIVE="$(sed -n 's/^ACTIVE=//p' /srv/spendwise/state)"
+docker logs "spendwise-$ACTIVE" --since <початок UTC> --until <кінець UTC> > ~/perf-<мітка>.log 2>&1
+```
+
+Файл переноситься на мою машину (`scp`) у `perf/results/<мітка>/`; локально `make load` знімає логи свого контейнера сам.
 
 **Ресурси на VM:** `vmstat 1` і цикл `docker stats` (як у `docs/staging-check.md`, сценарій 5), запускаються мною в окремому сеансі SSH; `make load` машину не чіпає (у репозиторії немає SSH до VM, ADR 013).
 
 **Профіль CPU:** `bun --cpu-prof --cpu-prof-md` через `BUN_OPTIONS` у локальному контейнері (варіант 1): `make profile` піднімає контейнер з тим самим образом, БД в іменованому томі, каталогом профілів, змонтованим з хоста; проганяє Н4 для обраного маршруту; зупиняє контейнер `SIGTERM`, щоб Bun записав профіль. Якщо Bun 1.4.4 в образі прапорців не знає — зупинитися й записати; запасний шлях — `--inspect` і DevTools вручну, з поясненням у звіті.
 
-**Засів** (варіант 1): `perf/seed.js` — детермінований генератор за spec 4 (рівень, зерно), пише прямо в файл БД через `bun:sqlite`, після засіву — `ANALYZE`; поруч — файл пулів id. Запускається в одноразовому контейнері з образом `main`, `-v` каталогу даних і `-v perf:/perf:ro`. Еталон — `perf-<рівень>-<зерно>.db` у `/srv/spendwise/data/perf/` на VM (локально — в іменованому томі); перед кожним прогоном: зупинити активний колір, скопіювати еталон поверх `spendwise.db` (власник UID 1000, без файла `-journal`), запустити колір, дочекатися `/ready`. Таймер агента на всю серію зупинено, БД staging до серії — резервною копією `migrate.js backup` (spec, розд. 6).
+**Засів** (варіант 1): `perf/seed.js` — детермінований генератор за spec 4 (рівень, зерно). Схему створює **тими самими міграціями** (`migrate` з `server/db/migrate.js`, усі види), а не власним DDL: інакше `verifyDb` і `/ready` могли б не прийняти БД, і вона розійшлася б зі схемою застосунку. Далі дані пише прямо в файл через `bun:sqlite`, після засіву — `ANALYZE`. Відтворюваність — **логічна контрольна сума**: SHA-256 вмісту `categories`, `expenses`, `idempotency_keys` за `id`; файл байт у байт різний, бо міграції пишуть поточний час у `schema_migrations.applied_at`; поруч — файл пулів id. Запускається в одноразовому контейнері з образом `main`, `-v` каталогу даних і `-v perf:/perf:ro`. Еталон — `perf-<рівень>-<зерно>.db` у `/srv/spendwise/data/perf/` на VM (локально — в іменованому томі); перед кожним прогоном: зупинити активний колір, скопіювати еталон поверх `spendwise.db` (власник UID 1000, без файла `-journal`), запустити колір, дочекатися `/ready`. Таймер агента на всю серію зупинено, БД staging до серії — резервною копією `migrate.js backup` (spec, розд. 6).
 
 **Аналіз БД:** `perf/db-analysis.js` у тому самому одноразовому контейнері для E1, R1, R2, E2 на S/M/L: `EXPLAIN QUERY PLAN`, `COUNT(*)` з тією самою умовою (варіант 1 для ВП-6), 100 виконань `all()` підготовленого запиту — медіана й p95, кількість рядків і байти `JSON.stringify`, `PRAGMA journal_mode` і `synchronous`. Статистику сканування пробуємо один раз командою `sqlite3` з `.scanstats on`: якщо збірка її підтримує — додаємо до звіту, якщо ні — записуємо, що недоступна.
 
-**Lighthouse:** CLI (варіант 1), точна версія — у звіті; `npx lighthouse https://74-152-54-45.sslip.io/ --output=json --output=html` для mobile і з `--preset=desktop` для desktop, по 3 прогони, медіана — `perf/lighthouse-median.js`.
+**Lighthouse:** CLI (варіант 1) з точною версією в команді — `npx lighthouse@<версія>`, без версії `npx` щоразу брав би найновішу, і прогони розійшлися б; `npx lighthouse@<версія> https://74-152-54-45.sslip.io/ --output=json --output=html` для mobile і з `--preset=desktop` для desktop, по 3 прогони, медіана — `perf/lighthouse-median.js`.
 
 **Команди** (`Makefile` викликає скрипти `package.json`, як `make test`, ADR 011): `make seed LEVEL=… SEED=…`, `make load SCENARIO=… URL=… LEVEL=… RUN=…`, `make profile ROUTE=… LEVEL=…`, `make db-analysis`, `make lighthouse`. На Windows без `make` — ті самі `bun run perf:…`.
 
@@ -103,6 +114,6 @@
 ### Подальші дії
 
 - `perf/` з `load.js`, `seed.js`, `db-analysis.js`, `server-latency.js`, `lighthouse-median.js`, `README.md`; цілі `Makefile` і скрипти `package.json`; `perf/results/` у `.gitignore`.
-- Тести: `seed.js` — однаковий рівень і зерно дають однаковий файл (контрольна сума), `perf-seed` у кожній витраті, пули не перетинаються; `server-latency.js` — на зразку логу.
-- Перевірити на першому прогоні: версію k6, наявність `--cpu-prof` у Bun 1.4.4, `.scanstats` — і записати у звіт.
+- Тести: `seed.js` — однаковий рівень і зерно дають однакову логічну контрольну суму, схема — з міграцій (`/ready` приймає БД), `perf-seed` у кожній витраті, пули не перетинаються; `server-latency.js` — на зразку логу.
+- Перевірити на першому прогоні: версію k6, `.scanstats`; що профіль записується після `SIGTERM` (`server/main.js` робить `app.close()` і `process.exit(0)`) — і записати у звіт.
 - `docs/performance-report.md` за spec, розд. 9.
