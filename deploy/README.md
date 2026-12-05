@@ -41,6 +41,12 @@ CADDY_IMAGE=caddy:2.11.9
 git clone https://github.com/respekttt/spendwise.git ~/spendwise
 ```
 
+Поки PR #6 не злитий, тека `deploy/` є лише на гілці `task4-cd` (після мерджу цей крок зайвий):
+
+```bash
+git -C ~/spendwise switch task4-cd
+```
+
 ## 3. Анонімний pull з GHCR
 
 Агент тягне образ без облікових даних (ADR 013, «Реєстр»). Перевірка, що це досі так:
