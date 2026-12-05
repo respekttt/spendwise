@@ -95,7 +95,37 @@ PS> curl.exe -s http://74.152.54.45/categories
 **Записати:** повний SHA коміту `main`, `completedAt` job `publish`, час рядка `[6]` агента, різницю (≤ 5 хв), вивід `/version` (повний SHA має починатися з нього).
 
 ```text
+# 2026-12-05 13:17 UTC — мердж PR #6 (merge commit)
+PS> gh run list --workflow CI --branch main --limit 1
+completed	success	Merge pull request #6 from respekttt/task4-cd	CI	main	push	47524178629	45s	2026-12-05T13:17:20Z
 
+PS> gh run view 47524178629 --json headSha,jobs --jq '.headSha, (.jobs[] | select(.name == "publish") | .completedAt)'
+5c331cabf461486170d8b1e5a5e78436019cb497
+2026-12-05T13:18:04Z
+
+$ journalctl -u spendwise-agent -f   # рядки агента
+2026-12-05T13:17:23Z [1] blue: docker pull ghcr.io/respekttt/spendwise:main
+2026-12-05T13:17:25Z [8] blue: migrate data: нічого застосовувати
+2026-12-05T13:18:24Z [1] blue: docker pull ghcr.io/respekttt/spendwise:main
+2026-12-05T13:18:27Z [1] blue: новий digest ghcr.io/respekttt/spendwise@sha256:4e47ec90b4a3f96b52e5460ee8405f19e93da2dff2766db7320130fb06fbf8d2 (активний: ghcr.io/respekttt/spendwise@sha256:3f6c8b8eb526f888cbcfcba5644975a668a3177c6a6944cb8a092268894adc0e)
+2026-12-05T13:18:27Z [2] blue: резервна копія /data/backups/20261205T131827Z-ce48aa6.db
+2026-12-05T13:18:27Z [3] green: запуск з ghcr.io/respekttt/spendwise@sha256:4e47ec90b4a3f96b52e5460ee8405f19e93da2dff2766db7320130fb06fbf8d2
+2026-12-05T13:18:29Z [4] green: чекаю GET /ready → 200 до 60 с
+2026-12-05T13:18:30Z [4] green: ready
+2026-12-05T13:18:30Z [5] green: міграції індексів
+2026-12-05T13:18:30Z [5] green: migrate index: нічого застосовувати
+2026-12-05T13:18:30Z [6] green: upstream.caddy → reverse_proxy spendwise-green:3000, caddy reload
+2026-12-05T13:18:30Z [6] green: трафік на green, state записано
+2026-12-05T13:18:30Z [7] blue: пауза 10 с, docker stop -t 30
+2026-12-05T13:18:41Z [8] green: migrate data: нічого застосовувати
+2026-12-05T13:18:41Z [9] green: готово: ghcr.io/respekttt/spendwise@sha256:4e47ec90b4a3f96b52e5460ee8405f19e93da2dff2766db7320130fb06fbf8d2
+2026-12-05T13:19:31Z [1] green: docker pull ghcr.io/respekttt/spendwise:main
+2026-12-05T13:19:33Z [8] green: migrate data: нічого застосовувати
+
+publish completedAt 13:18:04Z → [6] трафік на green 13:18:30Z: 26 с (≤ 5 хв)
+
+PS> curl.exe -s http://74.152.54.45/version
+5c331ca
 ```
 
 ## Сценарій 5. Деплой під навантаженням (критерії 10, 12)
@@ -137,11 +167,44 @@ PS> curl.exe -s http://74.152.54.45/categories
 Тестові витрати лишаються в БД staging; знайти їх — за позначкою з виводу (`description` починається з `blue-green-check <час> <id>`).
 
 ```text
-
+# 2026-12-05 13:17–13:27 UTC, деплой — спосіб a) (мердж PR #6, сценарій 4)
+PS> bun scripts/blue-green-check.js --url http://74.152.54.45 --seconds 600
+старт 2026-12-05T13:17:06.246Z: http://74.152.54.45, 600 с
+позначка прогону: "blue-green-check 2026-12-05T13:17:06.246Z 2fb878b7"
+GET /version за кодами: {"200":3000}
+найбільший інтервал між GET: 330 мс
+послідовність SHA:
+  2026-12-05T13:17:06.385Z  ce48aa6
+  2026-12-05T13:18:30.235Z  5c331ca
+POST /expenses: надіслано 600, відповіді за кодами (з повторами): {"201":600}
+OK   getOnly200
+OK   shaChangedOnce
+OK   shaNotReturned
+OK   postOnly201or503
+OK   postNoUnexpected
+OK   expensesExactlyOnce
+сценарій 5: виконано
+exit=0
 ```
 
 ```text
+# рядки агента цього деплою
+2026-12-05T13:18:24Z [1] blue: docker pull ghcr.io/respekttt/spendwise:main
+2026-12-05T13:18:27Z [1] blue: новий digest ghcr.io/respekttt/spendwise@sha256:4e47ec90b4a3f96b52e5460ee8405f19e93da2dff2766db7320130fb06fbf8d2 (активний: ghcr.io/respekttt/spendwise@sha256:3f6c8b8eb526f888cbcfcba5644975a668a3177c6a6944cb8a092268894adc0e)
+2026-12-05T13:18:27Z [2] blue: резервна копія /data/backups/20261205T131827Z-ce48aa6.db
+2026-12-05T13:18:27Z [3] green: запуск з ghcr.io/respekttt/spendwise@sha256:4e47ec90b4a3f96b52e5460ee8405f19e93da2dff2766db7320130fb06fbf8d2
+2026-12-05T13:18:29Z [4] green: чекаю GET /ready → 200 до 60 с
+2026-12-05T13:18:30Z [4] green: ready
+2026-12-05T13:18:30Z [5] green: міграції індексів
+2026-12-05T13:18:30Z [5] green: migrate index: нічого застосовувати
+2026-12-05T13:18:30Z [6] green: upstream.caddy → reverse_proxy spendwise-green:3000, caddy reload
+2026-12-05T13:18:30Z [6] green: трафік на green, state записано
+2026-12-05T13:18:30Z [7] blue: пауза 10 с, docker stop -t 30
+2026-12-05T13:18:41Z [8] green: migrate data: нічого застосовувати
+2026-12-05T13:18:41Z [9] green: готово: ghcr.io/respekttt/spendwise@sha256:4e47ec90b4a3f96b52e5460ee8405f19e93da2dff2766db7320130fb06fbf8d2
 
+$ grep TOTAL ~/stats-scenario5.txt | sort -k3 -g | tail -n 1
+13:18:38 TOTAL 139.6MiB
 ```
 
 ## Сценарій 6. Невдалий деплой (критерій 10)
@@ -414,7 +477,16 @@ git fetch origin; git rev-parse origin/main; curl.exe -s http://74.152.54.45/ver
 **Записати:** повний SHA починається з `/version`; digest у `state` = digest `main`.
 
 ```text
+# 2026-12-05 13:20 UTC
+PS> git fetch origin; git rev-parse origin/main; curl.exe -s http://74.152.54.45/version
+5c331cabf461486170d8b1e5a5e78436019cb497
+5c331ca
 
+$ cat /srv/spendwise/state; docker image inspect --format '{{json .RepoDigests}}' ghcr.io/respekttt/spendwise:main
+ACTIVE=green
+DIGEST=ghcr.io/respekttt/spendwise@sha256:4e47ec90b4a3f96b52e5460ee8405f19e93da2dff2766db7320130fb06fbf8d2
+PREVIOUS_DIGEST=ghcr.io/respekttt/spendwise@sha256:3f6c8b8eb526f888cbcfcba5644975a668a3177c6a6944cb8a092268894adc0e
+["ghcr.io/respekttt/spendwise@sha256:4e47ec90b4a3f96b52e5460ee8405f19e93da2dff2766db7320130fb06fbf8d2"]
 ```
 
 ## Критерій 13. Відкриті порти ззовні
@@ -430,5 +502,18 @@ git fetch origin; git rev-parse origin/main; curl.exe -s http://74.152.54.45/ver
 **Записати:** `True` — лише 22, 80, 443; `False` — 3000 (застосунок) і 2019 (admin API Caddy); вивід `docker ps`. Тимчасовий реєстр сценарію 6 на цей момент видалено.
 
 ```text
+# 2026-12-05 13:18:35–13:20:19 UTC, запуск одразу після [6] трафік на green (13:18:30)
+PS> 22, 80, 443, 3000, 2019 | ForEach-Object { Test-NetConnection 74.152.54.45 -Port $_ ... }
+RemotePort TcpTestSucceeded
+---------- ----------------
+        22             True
+        80             True
+       443             True
+      3000            False
+      2019            False
 
+$ docker ps -a --format '{{.Names}}\t{{.Ports}}\t{{.Status}}'   # після [9]
+spendwise-green	3000/tcp	Up About a minute
+spendwise-blue		Exited (0) About a minute ago
+caddy	0.0.0.0:80->80/tcp, [::]:80->80/tcp, 0.0.0.0:443->443/tcp, [::]:443->443/tcp, 443/udp, 2019/tcp	Up 6 minutes
 ```

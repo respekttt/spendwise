@@ -1,6 +1,6 @@
 # Spendwise — трекер витрат
 
-**Захист:** [Завдання 1 — DEFENSE.md](DEFENSE.md) · [Завдання 2 — DEFENSE-task2.md](DEFENSE-task2.md) · [Завдання 3 — DEFENSE-task3.md](DEFENSE-task3.md)
+**Захист:** [Завдання 1 — DEFENSE.md](DEFENSE.md) · [Завдання 2 — DEFENSE-task2.md](DEFENSE-task2.md) · [Завдання 3 — DEFENSE-task3.md](DEFENSE-task3.md)  · [Завдання 4 — DEFENSE-task4.md](DEFENSE-task4.md)
 
 Вебінструмент для одного користувача: облік витрат за категоріями, ліміти на 30 днів і звіти. Вимоги — у [`spec.md`](spec.md), маршрути й формати — у [`specs/api-contract.md`](specs/api-contract.md), схема БД — міграції в [`server/db/migrations/`](server/db/migrations/) (ADR 014), стандарти й ADR — у [`standards/`](standards/).
 
@@ -111,6 +111,13 @@ Bun ставиться через `oven-sh/setup-bun` з версією з `pack
 ### Кінці рядків
 
 `.gitattributes` задає `* text=auto eol=lf`: у робочій копії всі текстові файли мають LF навіть на Windows з `core.autocrlf=true`. Інакше Biome (очікує LF) падає на чистому checkout у Windows, хоча в CI на Linux проходить. Якщо у старому клоні файли досі з CRLF, оновіть їх після pull: `git rm --cached -r -q . && git reset --hard` (втратите незакомічені зміни — спершу закомітьте їх).
+
+## Staging
+
+- **HTTPS:** <https://74-152-54-45.sslip.io>
+- **HTTP:** <http://74.152.54.45> (запасний шлях, якщо сертифікат не видадуть)
+
+Кожен коміт у `main` після зеленого CI стає версією staging: `publish` кладе образ у GHCR, агент на VM раз на 60 с тягне тег `main` і розгортає його blue-green (ADR 013). Яка версія зараз — `curl https://74-152-54-45.sslip.io/version` (короткий SHA коміту `main`). Встановлення й відкат — [`deploy/README.md`](deploy/README.md), перевірка сценаріїв — [`docs/staging-check.md`](docs/staging-check.md).
 
 ## Структура
 
