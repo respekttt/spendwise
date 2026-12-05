@@ -19,7 +19,14 @@
     "mutation": "bunx stryker run",
     "smoke": "bun test ./tests/integration/smoke.test.js",
     "build": "bun build server/main.js --target=bun --outdir=dist",
-    "ci": "bun run check && bun run test:all && bun run build"
+    "ci": "bun run check && bun run test:all && bun run build",
+    "perf:seed": "bun perf/seed.js",
+    "perf:load": "bun perf/run-load.js",
+    "perf:server-latency": "bun perf/server-latency.js",
+    "perf:client-latency": "bun perf/client-latency.js",
+    "perf:profile": "bun perf/profile.js",
+    "perf:db-analysis": "bun perf/db-analysis.js",
+    "perf:lighthouse": "bun perf/lighthouse.js"
   },
   "dependencies": {
     "@fastify/static": "10.1.10",

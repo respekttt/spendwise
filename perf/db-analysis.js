@@ -1,5 +1,7 @@
 // Аналіз запитів БД (specs/performance.md, розд. 6.1; ADR 015, «Аналіз БД»):
 //   bun perf/db-analysis.js --db <файл> [--today YYYY-MM-DD] [--month YYYY-MM] [--runs 100]
+//   … --volume <том>   локально: в одноразовому контейнері з IMAGE (прагми — як в образі),
+//                      --db — шлях у томі відносно /data, наприклад perf/perf-M-42.db
 // Для E1, R1 (обидва запити), R2 і запитів E2 (з I): EXPLAIN QUERY PLAN, COUNT(*) з тією самою
 // умовою, `runs` виконань all() підготовленого запиту (медіана, p95), рядки й байти JSON.stringify,
 // PRAGMA journal_mode і synchronous. SQL — той самий об'єкт SQL, що в server/repositories/sqlite/.
@@ -229,6 +231,7 @@ if (import.meta.main) {
       today: { type: 'string' },
       month: { type: 'string' },
       runs: { type: 'string', default: '100' },
+      volume: { type: 'string' },
     },
   });
   if (!values.db) {
@@ -236,6 +239,21 @@ if (import.meta.main) {
       'Використання: bun perf/db-analysis.js --db <файл> [--today YYYY-MM-DD] [--month YYYY-MM] [--runs 100]',
     );
     process.exit(2);
+  }
+  if (values.volume) {
+    const { describeImage, inImage } = await import('./docker.js');
+    console.log(`образ: ${describeImage()}`);
+    const pass = ['today', 'month', 'runs'].flatMap((k) =>
+      values[k] ? [`--${k}`, values[k]] : [],
+    );
+    const db = `/data/${values.db.replace(/^\/+/, '')}`;
+    try {
+      inImage(values.volume, ['bun', 'perf/db-analysis.js', '--db', db, ...pass]);
+    } catch (error) {
+      console.error(error.message);
+      process.exit(1);
+    }
+    process.exit(0);
   }
   const report = dbAnalysis({
     dbPath: values.db,

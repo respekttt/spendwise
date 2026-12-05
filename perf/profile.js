@@ -1,0 +1,115 @@
+// perf:profile — CPU-профіль і аналіз запитів БД локально (spec 6, 6.1, 7; ADR 015, «Профіль CPU»):
+//   bun perf/profile.js --level M --seed 42 --route "GET /expenses" [--run <RUN>] [--port 3000] [--short] [--warmup 30]
+// IMAGE (за замовчуванням ghcr.io/respekttt/spendwise:main) друкується на старті. Кроки:
+// еталон у томі (засів в одноразовому контейнері, якщо його немає) → копія в spendwise.db →
+// контейнер з BUN_OPTIONS="--cpu-prof --cpu-prof-md --cpu-prof-dir=/profiles" і каталогом профілів
+// з хоста → Н4 (routes) для ROUTE → docker stop (SIGTERM; Bun пише профіль на виході) → логи →
+// server-latency.js → db-analysis.js на еталоні в тому самому образі.
+import { chmodSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { describeImage, docker, IMAGE, inImage, VOLUME, waitReady } from './docker.js';
+import { runLoad } from './run-load.js';
+
+const NAME = 'spendwise-profile';
+
+const { values } = parseArgs({
+  options: {
+    level: { type: 'string', default: 'M' },
+    seed: { type: 'string', default: '42' },
+    route: { type: 'string', default: 'GET /expenses' },
+    run: { type: 'string' },
+    port: { type: 'string', default: '3000' },
+    short: { type: 'boolean', default: false },
+    warmup: { type: 'string', default: '30' },
+  },
+});
+const ref = `perf/perf-${values.level}-${values.seed}.db`;
+const slug = values.route.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const run = values.run ?? `profile-${values.level}-${slug}`;
+const dir = resolve('perf', 'results', run);
+const profiles = join(dir, 'profiles');
+const pools = join('perf', 'results', 'pools', `perf-${values.level}-${values.seed}.db.pools.json`);
+
+try {
+  console.log(`образ: ${describeImage()}`);
+  console.log(`том: ${VOLUME}, еталон: /data/${ref}, мітка: ${run}`);
+
+  const missing = inImage(VOLUME, ['test', '-f', `/data/${ref}`], { check: false }) !== 0;
+  if (missing) {
+    const seed = Bun.spawnSync(
+      [
+        process.execPath,
+        'perf/seed.js',
+        '--level',
+        values.level,
+        '--seed',
+        values.seed,
+        '--volume',
+        VOLUME,
+      ],
+      { stdout: 'inherit', stderr: 'inherit' },
+    );
+    if (seed.exitCode !== 0) throw new Error('засів не вдався');
+  } else if (!Bun.file(pools).size) {
+    // Еталон є, а копії пулів на хості немає (інший checkout).
+    await Bun.write(pools, inImage(VOLUME, ['cat', `/data/${ref}.pools.json`], { capture: true }));
+  }
+  // Кожен прогін — з тієї самої еталонної БД (spec 4.3).
+  inImage(VOLUME, [
+    'sh',
+    '-c',
+    `rm -f /data/spendwise.db-journal && cp /data/${ref} /data/spendwise.db`,
+  ]);
+
+  mkdirSync(profiles, { recursive: true });
+  chmodSync(profiles, 0o777); // процес у контейнері — UID 1000
+  docker(['rm', '-f', NAME], { capture: true, check: false });
+  docker([
+    'run',
+    '-d',
+    '--name',
+    NAME,
+    '-p',
+    `127.0.0.1:${values.port}:3000`,
+    '-v',
+    `${VOLUME}:/data`,
+    '--mount',
+    `type=bind,src=${profiles},dst=/profiles`,
+    '-e',
+    'BUN_OPTIONS=--cpu-prof --cpu-prof-md --cpu-prof-dir=/profiles',
+    IMAGE,
+  ]);
+  await waitReady(`http://127.0.0.1:${values.port}`);
+
+  const host = process.env.K6_IMAGE ? 'host.docker.internal' : '127.0.0.1';
+  const code = await runLoad({
+    scenario: 'routes',
+    route: values.route,
+    url: `http://${host}:${values.port}`,
+    run,
+    pools,
+    short: values.short,
+    warmup: Number(values.warmup),
+    container: NAME,
+  });
+  if (code !== 0) console.error(`k6 завершився з кодом ${code}`);
+
+  docker(['stop', NAME], { capture: true }); // SIGTERM, server/main.js: app.close() і exit(0)
+  const exitCode = docker(['inspect', '-f', '{{.State.ExitCode}}', NAME], { capture: true }).trim();
+  docker(['rm', NAME], { capture: true });
+  const files = readdirSync(profiles).map((f) => `${f} (${statSync(join(profiles, f)).size} байт)`);
+  console.log(`контейнер зупинено, код виходу ${exitCode}; профілі в ${profiles}:`);
+  for (const f of files) console.log(`  ${f}`);
+  if (!files.some((f) => f.includes('.cpuprofile'))) {
+    throw new Error(
+      'профіль не записався після SIGTERM (ADR 015: запасний шлях — --inspect і DevTools)',
+    );
+  }
+
+  inImage(VOLUME, ['bun', 'perf/db-analysis.js', '--db', `/data/${ref}`]);
+  process.exit(code);
+} catch (error) {
+  console.error(error.message);
+  process.exit(1);
+}

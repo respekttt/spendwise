@@ -1,12 +1,15 @@
 // Детермінований засів еталонної БД (specs/performance.md, розд. 4; ADR 015, «Засів»):
 //   bun perf/seed.js --level S|M|L|XL --seed <ціле> --db <шлях> [--today YYYY-MM-DD]
+//   bun perf/seed.js --level … --seed … --volume <том>   локально: в одноразовому контейнері з IMAGE
+//     у /data/perf/perf-<рівень>-<зерно>.db тому; пули — копією в perf/results/pools/
 // Схема — міграціями застосунку (migrate, усі види); дані — через bun:sqlite пачками в транзакціях;
 // потім ANALYZE. Поруч з БД — <шлях>.pools.json (пули id для perf/load.js).
 // Друкує логічну контрольну суму разом з рівнем, зерном і today: дати рахуються від today,
 // тож сума однакова лише для однакової трійки (рівень, зерно, today).
 import { Database } from 'bun:sqlite';
 import { createHash } from 'node:crypto';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { normalizeCategoryName } from '../server/core/categories.js';
 import { requestHash } from '../server/core/idempotency.js';
@@ -152,6 +155,7 @@ export function seedDb({ level, seed, today, dbPath }) {
   }
   if (existsSync(dbPath)) throw new Error(`${dbPath} уже існує: засів пише лише в новий файл`);
 
+  mkdirSync(dirname(dbPath), { recursive: true });
   const rand = mulberry32(seed);
   const db = new Database(dbPath, { create: true, strict: true });
   try {
@@ -260,16 +264,37 @@ if (import.meta.main) {
       seed: { type: 'string' },
       today: { type: 'string' },
       db: { type: 'string' },
+      volume: { type: 'string' },
     },
   });
-  if (!values.level || values.seed === undefined || !values.db) {
+  if (!values.level || values.seed === undefined || !values.db === !values.volume) {
     console.error(
-      'Використання: bun perf/seed.js --level S|M|L|XL --seed <ціле> --db <шлях> [--today YYYY-MM-DD]',
+      'Використання: bun perf/seed.js --level S|M|L|XL --seed <ціле> (--db <шлях> | --volume <том>) [--today YYYY-MM-DD]',
     );
     process.exit(2);
   }
   // Один раз на старті: дати засіву не мають залежати від того, скільки триває засів.
   const today = values.today ?? kyivToday(new Date());
+  if (values.volume) {
+    const { describeImage, inImage, resultsDir } = await import('./docker.js');
+    const file = `perf-${values.level}-${values.seed}.db`;
+    console.log(`образ: ${describeImage()}`);
+    const args = ['--level', values.level, '--seed', values.seed, '--today', today];
+    try {
+      inImage(values.volume, ['bun', 'perf/seed.js', ...args, '--db', `/data/perf/${file}`]);
+      const pools = inImage(values.volume, ['cat', `/data/perf/${file}.pools.json`], {
+        capture: true,
+      });
+      const copy = join(resultsDir, 'pools', `${file}.pools.json`);
+      mkdirSync(dirname(copy), { recursive: true });
+      writeFileSync(copy, pools);
+      console.log(`пули → ${copy}`);
+    } catch (error) {
+      console.error(error.message);
+      process.exit(1);
+    }
+    process.exit(0);
+  }
   const started = performance.now();
   try {
     const { checksum, poolsPath } = seedDb({

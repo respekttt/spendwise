@@ -19,3 +19,6 @@ dist/
 # Мутаційне тестування (ADR 011): пісочниці й машинні звіти Stryker
 .stryker-tmp/
 reports/
+
+# Вимірювання (ADR 015): сирі результати, профілі, звіти Lighthouse
+perf/results/
