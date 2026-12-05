@@ -1,11 +1,21 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DELETE_POOL, LEVELS, logicalChecksum, PUT_POOL, seedDb } from '../../perf/seed.js';
-import { verifyDb } from '../../server/db/index.js';
+import {
+  DELETE_POOL,
+  KEY_WINDOW_MS,
+  LEVELS,
+  logicalChecksum,
+  PUT_POOL,
+  seedDb,
+  shiftKeys,
+} from '../../perf/seed.js';
+import { createApp } from '../../server/app.js';
+import { openDb, verifyDb } from '../../server/db/index.js';
 import { appliedVersion, expectedVersion } from '../../server/db/migrate.js';
+import { createSqliteStore } from '../../server/repositories/sqlite/index.js';
 
 // perf/seed.js (specs/performance.md, розд. 4, критерій 2; ADR 015, «Засів») на рівні S.
 
@@ -93,4 +103,108 @@ test('CLI: друкує рівень, зерно, today і суму; наявн�
   const second = run();
   expect(second.exitCode).toBe(1);
   expect(second.stderr.toString()).toContain('уже існує');
+});
+
+// Ключі ідемпотентності в межах TTL на момент прогону (spec 4.1, 4.3; ADR 010: TTL 24 год).
+const NOW = new Date('2026-12-06T10:00:00Z');
+const TTL_MS = 24 * 3_600_000;
+
+/** Читає з файла й закриває з'єднання: на Windows відкритий файл не видалити. */
+function read(path, fn) {
+  const db = new Database(path, { readonly: true });
+  try {
+    return fn(db);
+  } finally {
+    db.close();
+  }
+}
+const keyTimes = (db) =>
+  db
+    .query('SELECT created_at FROM idempotency_keys ORDER BY initiator, key')
+    .all()
+    .map((r) => Date.parse(r.created_at));
+const content = (db) => ({
+  categories: db.query('SELECT * FROM categories ORDER BY id').all(),
+  expenses: db.query('SELECT * FROM expenses ORDER BY id').all(),
+});
+
+test('засів S: ключі у вікні ≤ 23 год до 00:00 UTC дня today, формат ISO з Z', () => {
+  seed('k.db');
+  read(join(dir, 'k.db'), (db) => {
+    const times = keyTimes(db);
+    const todayMs = Date.parse(`${TODAY}T00:00:00Z`);
+    expect(Math.max(...times) - Math.min(...times)).toBeLessThanOrEqual(KEY_WINDOW_MS);
+    expect(Math.max(...times)).toBeLessThanOrEqual(todayMs);
+    expect(Math.min(...times)).toBeGreaterThanOrEqual(todayMs - KEY_WINDOW_MS);
+    const sample = db.query('SELECT created_at FROM idempotency_keys LIMIT 1').get().created_at;
+    expect(new Date(sample).toISOString()).toBe(sample);
+  });
+});
+
+test('зсув: найновіший — now − 1 хв, жоден не старший за TTL, різниці ті самі, витрати й категорії ті самі', () => {
+  const { checksum } = seed('l.db');
+  const ref = join(dir, 'l.db');
+  const copy = join(dir, 'l-copy.db');
+  copyFileSync(ref, copy);
+  const [before, data] = read(copy, (db) => [keyTimes(db), content(db)]);
+
+  const out = shiftKeys({ dbPath: copy, now: NOW });
+
+  const after = read(copy, keyTimes);
+  expect(out.count).toBe(LEVELS.S.keys);
+  expect(out.newest).toBe(new Date(NOW.getTime() - 60_000).toISOString());
+  expect(Math.max(...after)).toBe(NOW.getTime() - 60_000);
+  expect(NOW.getTime() - Math.min(...after)).toBeLessThan(TTL_MS);
+  const delta = after[0] - before[0];
+  expect(after.map((t, i) => t - before[i])).toEqual(before.map(() => delta));
+  expect(read(copy, content)).toEqual(data);
+  // Еталон не зсувається: його логічна сума та сама.
+  expect(read(ref, logicalChecksum)).toBe(checksum);
+});
+
+test('головне: POST /expenses з новим ключем на зсунутій копії не видаляє засіяних ключів', async () => {
+  const { pools } = seed('m.db');
+  const copy = join(dir, 'm-copy.db');
+  copyFileSync(join(dir, 'm.db'), copy);
+  shiftKeys({ dbPath: copy, now: NOW });
+
+  const db = openDb(copy);
+  const app = createApp({ store: createSqliteStore({ db, now: () => NOW }), now: () => NOW });
+  try {
+    const seeded = () =>
+      db.query("SELECT count(*) AS n FROM idempotency_keys WHERE key LIKE 'perf-seed-%'").get().n;
+    expect(seeded()).toBe(LEVELS.S.keys);
+    const res = await app.inject({
+      method: 'POST',
+      url: '/expenses',
+      payload: { category_id: pools.categories[0], amount: 10, spent_at: '2026-12-06' },
+      headers: { 'content-type': 'application/json', 'idempotency-key': 'perf-new-1' },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(seeded()).toBe(LEVELS.S.keys);
+    expect(db.query('SELECT count(*) AS n FROM idempotency_keys').get().n).toBe(LEVELS.S.keys + 1);
+  } finally {
+    await app.close();
+    db.close();
+  }
+});
+
+test('зсув файла з вікном ключів > 23 год → помилка, файл не змінено; CLI — код 1', () => {
+  seed('n.db');
+  const path = join(dir, 'n.db');
+  const db = new Database(path);
+  db.query("UPDATE idempotency_keys SET created_at = '2026-11-01T00:00:00.000Z' WHERE key = ?").run(
+    'perf-seed-1',
+  );
+  db.close();
+  const before = read(path, keyTimes);
+  expect(() => shiftKeys({ dbPath: path, now: NOW })).toThrow('засійте заново');
+  expect(read(path, keyTimes)).toEqual(before);
+
+  const cli = Bun.spawnSync(
+    ['bun', 'perf/seed.js', '--shift-keys', '--db', path, '--now', NOW.toISOString()],
+    { cwd: join(import.meta.dir, '../..') },
+  );
+  expect(cli.exitCode).toBe(1);
+  expect(cli.stderr.toString()).toContain('> 23 год');
 });
