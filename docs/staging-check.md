@@ -24,7 +24,56 @@ docker exec spendwise-<колір> bun -e "const { Database } = require('bun:sql
 **Записати:** рядки агента `[3]`…`[9]`; міграції `0001`–`0003` у `schema_migrations`; «Інше» рівно `1`.
 
 ```text
+# 2026-12-05 13:10 UTC
+$ ls -la /srv/spendwise/data
+total 12
+drwxr-xr-x 3 denys denys 4096 Dec  5 13:09 .
+drwxr-xr-x 4 denys denys 4096 Dec  5 13:09 ..
+drwxr-xr-x 2 denys denys 4096 Dec  5 13:09 backups
 
+$ journalctl -u spendwise-agent --since today   # рядки агента
+2026-12-05T13:10:38Z [1] -: docker pull ghcr.io/respekttt/spendwise:main
+2026-12-05T13:10:39Z [1] -: новий digest ghcr.io/respekttt/spendwise@sha256:3f6c8b8eb526f888cbcfcba5644975a668a3177c6a6944cb8a092268894adc0e (активний: немає)
+2026-12-05T13:10:39Z [3] blue: запуск з ghcr.io/respekttt/spendwise@sha256:3f6c8b8eb526f888cbcfcba5644975a668a3177c6a6944cb8a092268894adc0e
+2026-12-05T13:10:40Z [4] blue: чекаю GET /ready → 200 до 60 с
+2026-12-05T13:10:42Z [4] blue: ready
+2026-12-05T13:10:42Z [5] blue: міграції індексів
+2026-12-05T13:10:42Z [5] blue: migrate index: 0003-index-initial.sql
+2026-12-05T13:10:42Z [6] blue: upstream.caddy → reverse_proxy spendwise-blue:3000, caddy reload
+2026-12-05T13:10:42Z [6] blue: трафік на blue, state записано
+2026-12-05T13:10:43Z [8] blue: migrate data: нічого застосовувати
+2026-12-05T13:10:43Z [9] blue: готово: ghcr.io/respekttt/spendwise@sha256:3f6c8b8eb526f888cbcfcba5644975a668a3177c6a6944cb8a092268894adc0e
+
+$ cat /srv/spendwise/state
+ACTIVE=blue
+DIGEST=ghcr.io/respekttt/spendwise@sha256:3f6c8b8eb526f888cbcfcba5644975a668a3177c6a6944cb8a092268894adc0e
+PREVIOUS_DIGEST=
+
+$ стан БД (spendwise-blue)
+index categories_single_default
+index expenses_category_spent_at
+index expenses_spent_at
+index idempotency_keys_created_at
+table categories
+table expenses
+table idempotency_keys
+table schema_migrations
+[
+  {
+    id: 1,
+    name: "0001-schema-initial.sql",
+  }, {
+    id: 2,
+    name: "0002-seed-default-category.sql",
+  }, {
+    id: 3,
+    name: "0003-index-initial.sql",
+  }
+]
+Інше: 1
+
+PS> curl.exe -s http://74.152.54.45/categories
+[{"id":1,"name":"Інше","limit_amount":null,"is_default":true}]
 ```
 
 ## Сценарій 4. Мердж зеленого PR → staging за ≤ 5 хв
@@ -150,7 +199,55 @@ docker exec spendwise-<колір> bun -e "const { Database } = require('bun:sql
 **Записати:** вивід агента (`[4] … НЕВДАЧА`, рядок `fatal` з `0004-schema-broken.sql`, `exit=1`); `state` і `upstream.caddy` без змін; `/version` до й після; вивід `blue-green-check.js`.
 
 ```text
+# 2026-12-05 13:11 UTC
+PS> curl.exe -s http://74.152.54.45/version   # до
+ce48aa6
 
+$ IMAGE=localhost:5000/spendwise:broken /opt/spendwise/agent.sh; echo "exit=$?"
+2026-12-05T13:11:26Z [1] blue: docker pull localhost:5000/spendwise:broken
+2026-12-05T13:11:26Z [1] blue: новий digest localhost:5000/spendwise@sha256:d26d5f00aea790223bb59838db6e69dcc9c2f74423b5f4ae977e10611faa5ca4 (активний: ghcr.io/respekttt/spendwise@sha256:3f6c8b8eb526f888cbcfcba5644975a668a3177c6a6944cb8a092268894adc0e)
+2026-12-05T13:11:26Z [2] blue: резервна копія /data/backups/20261205T131126Z-ce48aa6.db
+2026-12-05T13:11:27Z [3] green: запуск з localhost:5000/spendwise@sha256:d26d5f00aea790223bb59838db6e69dcc9c2f74423b5f4ae977e10611faa5ca4
+2026-12-05T13:11:28Z [4] green: чекаю GET /ready → 200 до 60 с
+2026-12-05T13:12:28Z [4] green: НЕВДАЧА: GET /ready не дав 200 за 60 с; останні рядки логу кольору:
+{"level":60,"time":1796476288420,"pid":1,"hostname":"55e72f4753c3","err":{"type":"Error","message":"міграція 0004-schema-broken.sql: near \"NOT\": syntax error","stack":"SQLiteError: міграція 0004-schema-broken.sql: near \"NOT\": syntax error\n    at run (unknown)\n    at run (bun:sqlite:318:19)\n    at migrate (/app/server/db/migrate.js:101:12)\n    at openDb (/app/server/db/index.js:18:5)\n    at openCheckedDb (/app/server/db/index.js:35:14)\n    at /app/server/main.js:66:10","code":"SQLITE_ERROR","errno":1,"byteOffset":0},"dbPath":"/data/spendwise.db","msg":"database unavailable"}
+{"level":60,"time":1796476289072,"pid":1,"hostname":"55e72f4753c3","err":{"type":"Error","message":"міграція 0004-schema-broken.sql: near \"NOT\": syntax error","stack":"SQLiteError: міграція 0004-schema-broken.sql: near \"NOT\": syntax error\n    at run (unknown)\n    at run (bun:sqlite:318:19)\n    at migrate (/app/server/db/migrate.js:101:12)\n    at openDb (/app/server/db/index.js:18:5)\n    at openCheckedDb (/app/server/db/index.js:35:14)\n    at /app/server/main.js:66:10","code":"SQLITE_ERROR","errno":1,"byteOffset":0},"dbPath":"/data/spendwise.db","msg":"database unavailable"}
+{"level":60,"time":1796476289745,"pid":1,"hostname":"55e72f4753c3","err":{"type":"Error","message":"міграція 0004-schema-broken.sql: near \"NOT\": syntax error","stack":"SQLiteError: міграція 0004-schema-broken.sql: near \"NOT\": syntax error\n    at run (unknown)\n    at run (bun:sqlite:318:19)\n    at migrate (/app/server/db/migrate.js:101:12)\n    at openDb (/app/server/db/index.js:18:5)\n    at openCheckedDb (/app/server/db/index.js:35:14)\n    at /app/server/main.js:66:10","code":"SQLITE_ERROR","errno":1,"byteOffset":0},"dbPath":"/data/spendwise.db","msg":"database unavailable"}
+{"level":60,"time":1796476290522,"pid":1,"hostname":"55e72f4753c3","err":{"type":"Error","message":"міграція 0004-schema-broken.sql: near \"NOT\": syntax error","stack":"SQLiteError: міграція 0004-schema-broken.sql: near \"NOT\": syntax error\n    at run (unknown)\n    at run (bun:sqlite:318:19)\n    at migrate (/app/server/db/migrate.js:101:12)\n    at openDb (/app/server/db/index.js:18:5)\n    at openCheckedDb (/app/server/db/index.js:35:14)\n    at /app/server/main.js:66:10","code":"SQLITE_ERROR","errno":1,"byteOffset":0},"dbPath":"/data/spendwise.db","msg":"database unavailable"}
+{"level":60,"time":1796476291678,"pid":1,"hostname":"55e72f4753c3","err":{"type":"Error","message":"міграція 0004-schema-broken.sql: near \"NOT\": syntax error","stack":"SQLiteError: міграція 0004-schema-broken.sql: near \"NOT\": syntax error\n    at run (unknown)\n    at run (bun:sqlite:318:19)\n    at migrate (/app/server/db/migrate.js:101:12)\n    at openDb (/app/server/db/index.js:18:5)\n    at openCheckedDb (/app/server/db/index.js:35:14)\n    at /app/server/main.js:66:10","code":"SQLITE_ERROR","errno":1,"byteOffset":0},"dbPath":"/data/spendwise.db","msg":"database unavailable"}
+{"level":60,"time":1796476293641,"pid":1,"hostname":"55e72f4753c3","err":{"type":"Error","message":"міграція 0004-schema-broken.sql: near \"NOT\": syntax error","stack":"SQLiteError: міграція 0004-schema-broken.sql: near \"NOT\": syntax error\n    at run (unknown)\n    at run (bun:sqlite:318:19)\n    at migrate (/app/server/db/migrate.js:101:12)\n    at openDb (/app/server/db/index.js:18:5)\n    at openCheckedDb (/app/server/db/index.js:35:14)\n    at /app/server/main.js:66:10","code":"SQLITE_ERROR","errno":1,"byteOffset":0},"dbPath":"/data/spendwise.db","msg":"database unavailable"}
+{"level":60,"time":1796476297290,"pid":1,"hostname":"55e72f4753c3","err":{"type":"Error","message":"міграція 0004-schema-broken.sql: near \"NOT\": syntax error","stack":"SQLiteError: міграція 0004-schema-broken.sql: near \"NOT\": syntax error\n    at run (unknown)\n    at run (bun:sqlite:318:19)\n    at migrate (/app/server/db/migrate.js:101:12)\n    at openDb (/app/server/db/index.js:18:5)\n    at openCheckedDb (/app/server/db/index.js:35:14)\n    at /app/server/main.js:66:10","code":"SQLITE_ERROR","errno":1,"byteOffset":0},"dbPath":"/data/spendwise.db","msg":"database unavailable"}
+{"level":60,"time":1796476304085,"pid":1,"hostname":"55e72f4753c3","err":{"type":"Error","message":"міграція 0004-schema-broken.sql: near \"NOT\": syntax error","stack":"SQLiteError: міграція 0004-schema-broken.sql: near \"NOT\": syntax error\n    at run (unknown)\n    at run (bun:sqlite:318:19)\n    at migrate (/app/server/db/migrate.js:101:12)\n    at openDb (/app/server/db/index.js:18:5)\n    at openCheckedDb (/app/server/db/index.js:35:14)\n    at /app/server/main.js:66:10","code":"SQLITE_ERROR","errno":1,"byteOffset":0},"dbPath":"/data/spendwise.db","msg":"database unavailable"}
+{"level":60,"time":1796476317243,"pid":1,"hostname":"55e72f4753c3","err":{"type":"Error","message":"міграція 0004-schema-broken.sql: near \"NOT\": syntax error","stack":"SQLiteError: міграція 0004-schema-broken.sql: near \"NOT\": syntax error\n    at run (unknown)\n    at run (bun:sqlite:318:19)\n    at migrate (/app/server/db/migrate.js:101:12)\n    at openDb (/app/server/db/index.js:18:5)\n    at openCheckedDb (/app/server/db/index.js:35:14)\n    at /app/server/main.js:66:10","code":"SQLITE_ERROR","errno":1,"byteOffset":0},"dbPath":"/data/spendwise.db","msg":"database unavailable"}
+{"level":60,"time":1796476343212,"pid":1,"hostname":"55e72f4753c3","err":{"type":"Error","message":"міграція 0004-schema-broken.sql: near \"NOT\": syntax error","stack":"SQLiteError: міграція 0004-schema-broken.sql: near \"NOT\": syntax error\n    at run (unknown)\n    at run (bun:sqlite:318:19)\n    at migrate (/app/server/db/migrate.js:101:12)\n    at openDb (/app/server/db/index.js:18:5)\n    at openCheckedDb (/app/server/db/index.js:35:14)\n    at /app/server/main.js:66:10","code":"SQLITE_ERROR","errno":1,"byteOffset":0},"dbPath":"/data/spendwise.db","msg":"database unavailable"}
+2026-12-05T13:12:28Z [4] green: колір видалено, трафік лишається на blue
+exit=1
+
+$ cat /srv/spendwise/state /srv/spendwise/caddy/etc/upstream.caddy
+ACTIVE=blue
+DIGEST=ghcr.io/respekttt/spendwise@sha256:3f6c8b8eb526f888cbcfcba5644975a668a3177c6a6944cb8a092268894adc0e
+PREVIOUS_DIGEST=
+reverse_proxy spendwise-blue:3000
+
+PS> curl.exe -s http://74.152.54.45/version   # після
+ce48aa6
+
+PS> bun scripts/blue-green-check.js --url http://74.152.54.45 --seconds 120
+старт 2026-12-05T13:11:20.219Z: http://74.152.54.45, 120 с
+позначка прогону: "blue-green-check 2026-12-05T13:11:20.220Z 2aad1c32"
+GET /version за кодами: {"200":600}
+найбільший інтервал між GET: 222 мс
+послідовність SHA:
+  2026-12-05T13:11:20.359Z  ce48aa6
+POST /expenses: надіслано 120, відповіді за кодами (з повторами): {"201":120}
+OK   getOnly200
+FAIL shaChangedOnce
+OK   shaNotReturned
+OK   postOnly201or503
+OK   postNoUnexpected
+OK   expensesExactlyOnce
+сценарій 5: НЕ виконано
+exit=1
 ```
 
 ## Сценарій 8. Наявна БД зі старого `schema.sql`
@@ -198,7 +295,55 @@ docker exec spendwise-<колір> bun -e "const { Database } = require('bun:sql
 **Записати:** стан БД до старту (без `schema_migrations`) і після; рядок старту кольору (`docker logs --tail 5 spendwise-$ACTIVE`); відповіді `/ready` і `/expenses`.
 
 ```text
+# 2026-12-05 13:13 UTC
+$ стан БД до старту (тимчасовий контейнер)
+index categories_single_default
+index expenses_category_spent_at
+index expenses_spent_at
+index idempotency_keys_created_at
+table categories
+table expenses
+table idempotency_keys
 
+$ docker logs --tail 5 spendwise-blue; migrate.js index; migrate.js data
+{"level":30,"time":1796476401190,"pid":1,"hostname":"5252c5d60c15","reqId":"9ddd35d0-986b-4338-aca6-83cee0b1292f","bpId":"9ddd35d0-986b-4338-aca6-83cee0b1292f","user":"local","repo":"expenses","method":"list","result":{"rows":120},"msg":"db operation"}
+{"level":30,"time":1796476401190,"pid":1,"hostname":"5252c5d60c15","reqId":"9ddd35d0-986b-4338-aca6-83cee0b1292f","bpId":"9ddd35d0-986b-4338-aca6-83cee0b1292f","user":"local","res":{"statusCode":200},"responseTime":0.8990419999754522,"msg":"request completed"}
+{"level":30,"time":1796476425375,"pid":1,"hostname":"5252c5d60c15","dbPath":"/data/spendwise.db","msg":"database opened"}
+{"level":30,"time":1796476425546,"pid":1,"hostname":"5252c5d60c15","msg":"Server listening at http://127.0.0.1:3000"}
+{"level":30,"time":1796476425546,"pid":1,"hostname":"5252c5d60c15","msg":"Server listening at http://172.18.0.3:3000"}
+migrate index: 0003-index-initial.sql
+migrate data: нічого застосовувати
+
+$ стан БД після (spendwise-blue)
+index categories_single_default
+index expenses_category_spent_at
+index expenses_spent_at
+index idempotency_keys_created_at
+table categories
+table expenses
+table idempotency_keys
+table schema_migrations
+[
+  {
+    id: 1,
+    name: "0001-schema-initial.sql",
+  }, {
+    id: 2,
+    name: "0002-seed-default-category.sql",
+  }, {
+    id: 3,
+    name: "0003-index-initial.sql",
+  }
+]
+Інше: 1
+
+$ diff s7-db.txt s8-after.txt && echo "СХЕМА ТА САМА"
+СХЕМА ТА САМА
+
+PS> curl.exe -s http://74.152.54.45/ready
+ready
+PS> curl.exe -s http://74.152.54.45/expenses
+[{"id":1,"category_id":1,"amount":12.5,"description":"сценарій 8","spent_at":"2026-12-01","created_at":"2026-12-05 13:13:35"}]
 ```
 
 ## Сценарій 9. Перезавантаження VM (критерій 14)
@@ -225,7 +370,35 @@ docker exec spendwise-<колір> bun -e "const { Database } = require('bun:sql
 **Записати:** `/version` до й після (той самий SHA); `caddy` і активний колір — `Up`, неактивний — `Exited`; перший запуск агента після завантаження (`OnBootSec=30s`) — `[1]` і `[8]`, без нового деплою.
 
 ```text
+# 2026-12-05 13:14 UTC
+PS> curl.exe -s http://74.152.54.45/version   # до
+ce48aa6
 
+$ cat /srv/spendwise/state; docker ps -a
+ACTIVE=blue
+DIGEST=ghcr.io/respekttt/spendwise@sha256:3f6c8b8eb526f888cbcfcba5644975a668a3177c6a6944cb8a092268894adc0e
+PREVIOUS_DIGEST=
+spendwise-blue	Up 17 seconds
+caddy	Up 4 minutes
+
+$ sudo reboot
+# після завантаження:
+$ docker ps -a; systemctl list-timers spendwise-agent.timer; journalctl -u spendwise-agent -b
+spendwise-blue	Up 28 seconds
+caddy	Up 28 seconds
+NEXT                        LEFT LAST                         PASSED UNIT                  ACTIVATES
+Sat 2026-12-05 13:15:39 UTC  49s Sat 2026-12-05 13:14:39 UTC 10s ago spendwise-agent.timer spendwise-agent.service
+
+1 timers listed.
+Pass --all to see loaded but inactive timers, too.
+Dec 05 13:14:39 spendwise-staging systemd[1]: Starting spendwise-agent.service - spendwise deploy agent (blue-green, ADR 013)...
+Dec 05 13:14:39 spendwise-staging agent.sh[1746]: 2026-12-05T13:14:39Z [1] blue: docker pull ghcr.io/respekttt/spendwise:main
+Dec 05 13:14:41 spendwise-staging agent.sh[1746]: 2026-12-05T13:14:41Z [8] blue: migrate data: нічого застосовувати
+Dec 05 13:14:41 spendwise-staging systemd[1]: spendwise-agent.service: Deactivated successfully.
+Dec 05 13:14:41 spendwise-staging systemd[1]: Finished spendwise-agent.service - spendwise deploy agent (blue-green, ADR 013).
+
+PS> curl.exe -s http://74.152.54.45/version   # після
+ce48aa6
 ```
 
 ## Критерій 11. `/version` = SHA коміту `main`
