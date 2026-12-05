@@ -42,6 +42,8 @@ export function createApp({
     loggerInstance: logger,
     requestIdHeader: false,
     genReqId: () => randomUUID(),
+    // Інакше під час app.close() Fastify сам віддає 503 своїм тілом, і GET /ready порушує контракт.
+    return503OnClosing: false,
   });
 
   app.decorate('now', now);
