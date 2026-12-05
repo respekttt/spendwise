@@ -2,6 +2,7 @@
 //   bun perf/profile.js --level M --seed 42 --route "GET /expenses" [--run <RUN>] [--port 3000] [--short] [--warmup 30]
 // IMAGE (за замовчуванням ghcr.io/respekttt/spendwise:main) друкується на старті. Кроки:
 // еталон у томі (засів в одноразовому контейнері, якщо його немає) → копія в spendwise.db →
+// зсув ключів ідемпотентності копії (--shift-keys) →
 // контейнер з BUN_OPTIONS="--cpu-prof --cpu-prof-md --cpu-prof-dir=/profiles" і каталогом профілів
 // з хоста → Н4 (routes) для ROUTE → docker stop (SIGTERM; Bun пише профіль на виході) → логи →
 // server-latency.js → db-analysis.js на еталоні в тому самому образі.
@@ -61,6 +62,8 @@ try {
     '-c',
     `rm -f /data/spendwise.db-journal && cp /data/${ref} /data/spendwise.db`,
   ]);
+  // Ключі в межах TTL від годинника Docker, яким житиме й сервер (spec 4.3); лише копія.
+  inImage(VOLUME, ['bun', 'perf/seed.js', '--shift-keys', '--db', '/data/spendwise.db']);
 
   mkdirSync(profiles, { recursive: true });
   chmodSync(profiles, 0o777); // процес у контейнері — UID 1000

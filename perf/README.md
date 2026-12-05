@@ -40,6 +40,13 @@ bun run perf:seed --level M --seed 42 --today 2026-12-05 --volume spendwise-perf
 
 Ключі ідемпотентності засіву мають `created_at` у вікні не ширше 23 год до 00:00 UTC дня `today` (spec 4.1). Перед кожним прогоном копія еталона зсувається так, щоб найновіший ключ був за 1 хв до поточного моменту (`--shift-keys`, нижче), тож жоден ключ не прострочується за прогін.
 
+```powershell
+bun run perf:seed --shift-keys --db C:\tmp\spendwise.db                    # на копії еталона, now — поточний час
+bun run perf:seed --shift-keys --db C:\tmp\spendwise.db --now 2026-12-05T12:00:00Z
+```
+
+Зсув змінює лише `idempotency_keys.created_at`, в одній транзакції, і друкує кількість ключів, найстаріший і найновіший `created_at`. Еталони, засіяні попередньою версією `seed.js` (ключі старші за `today − 2 доби`, вікно ширше за 23 год), зсув відмовляється обробляти: їх треба засіяти заново. Сам еталон не зсувається, лише копія, що стає `spendwise.db`: логічна сума еталона та сама.
+
 ### `perf:load` — прогін k6
 
 ```powershell
@@ -78,7 +85,7 @@ bun run perf:profile --level M --seed 42 --route "GET /expenses"
 Кроки скрипта:
 
 1. Якщо еталона в томі `spendwise-perf` немає, засіває його.
-2. Копіює еталон у `spendwise.db`.
+2. Копіює еталон у `spendwise.db` і зсуває на копії `created_at` ключів ідемпотентності (`--shift-keys`).
 3. Запускає `spendwise-profile` з `BUN_OPTIONS="--cpu-prof --cpu-prof-md --cpu-prof-dir=/profiles"`. Профілі пишуться в `perf/results/<RUN>/profiles/` на хості.
 4. Проганяє Н4 для `ROUTE`.
 5. Зупиняє контейнер командою `docker stop` (`SIGTERM`) і перевіряє, що з'явився `.cpuprofile`.
@@ -152,7 +159,7 @@ bun run perf:lighthouse --url https://74-152-54-45.sslip.io/
    for L in S M L; do docker run --rm -v /srv/spendwise/data:/data -v ~/spendwise/perf:/app/perf:ro ghcr.io/respekttt/spendwise:main bun perf/seed.js --level "$L" --seed 42 --today 2026-12-05 --db "/data/perf/perf-$L-42.db"; done
    ```
 
-   Записати рядки `level=… checksum=…` у звіт.
+   Записати рядки `level=… checksum=…` у звіт. Еталони, засіяні до появи `--shift-keys`, засіяти заново: у них ключі розкидані ширше за 23 год, і зсув відмовить.
 
 6. **Моя машина:** скопіювати пули.
 
@@ -184,6 +191,12 @@ bun run perf:lighthouse --url https://74-152-54-45.sslip.io/
 
    ```bash
    docker run --rm -v /srv/spendwise/data:/data ghcr.io/respekttt/spendwise:main sh -c "rm -f /data/spendwise.db-journal && cp /data/perf/perf-$L-42.db /data/spendwise.db && ls -ln /data/spendwise.db"
+   ```
+
+   Зсунути `created_at` ключів ідемпотентності копії так, щоб найновіший був за 1 хв до поточного моменту: TTL рахується від годинника сервера, і без зсуву перший `POST` видалив би засіяні ключі як прострочені (spec 4.3). Записати рядок `shift-keys … keys=… oldest=… newest=…` у звіт.
+
+   ```bash
+   docker run --rm -v /srv/spendwise/data:/data -v ~/spendwise/perf:/app/perf:ro ghcr.io/respekttt/spendwise:main bun perf/seed.js --shift-keys --db /data/spendwise.db
    ```
 
    ```bash
