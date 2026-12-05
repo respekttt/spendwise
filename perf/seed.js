@@ -1,5 +1,6 @@
 // Детермінований засів еталонної БД (specs/performance.md, розд. 4; ADR 015, «Засів»):
 //   bun perf/seed.js --level S|M|L|XL --seed <ціле> --db <шлях> [--today YYYY-MM-DD]
+//   bun perf/seed.js --shift-keys --db <шлях> [--now <ISO>]   зсув ключів на копії перед прогоном (spec 4.3)
 //   bun perf/seed.js --level … --seed … --volume <том>   локально: в одноразовому контейнері з IMAGE
 //     у /data/perf/perf-<рівень>-<зерно>.db тому; пули — копією в perf/results/pools/
 // Схема — міграціями застосунку (migrate, усі види); дані — через bun:sqlite пачками в транзакціях;
@@ -260,6 +261,51 @@ export function seedDb({ level, seed, today, dbPath }) {
   }
 }
 
+/**
+ * Зсув ключів ідемпотентності (spec 4.3): усі `created_at` на одну дельту, найновіший — `now − 1 хв`.
+ * Лише копія еталона; інших таблиць не чіпає. Вікно ширше за 23 год — помилка (старий засів).
+ * @param {{ dbPath: string, now: Date }} options
+ * @returns {{ count: number, oldest: string, newest: string }}
+ */
+export function shiftKeys({ dbPath, now }) {
+  if (Number.isNaN(now.getTime())) throw new Error('now: очікується час ISO');
+  if (!existsSync(dbPath)) throw new Error(`${dbPath} не існує`);
+  const db = new Database(dbPath, { strict: true });
+  try {
+    return db.transaction(() => {
+      const rows = db.query('SELECT initiator, key, created_at FROM idempotency_keys').all();
+      if (rows.length === 0) return { count: 0, oldest: null, newest: null };
+      const times = rows.map((r) => Date.parse(r.created_at));
+      // Не Math.min(...times): L — 100 000 аргументів.
+      const min = times.reduce((a, b) => Math.min(a, b));
+      const max = times.reduce((a, b) => Math.max(a, b));
+      if (max - min > KEY_WINDOW_MS) {
+        throw new Error(
+          `вікно ключів ${((max - min) / HOUR_MS).toFixed(1)} год > 23 год: еталон засіяно старою версією perf/seed.js, засійте заново`,
+        );
+      }
+      const delta = now.getTime() - 60_000 - max;
+      const update = db.query(
+        'UPDATE idempotency_keys SET created_at = $at WHERE initiator = $initiator AND key = $key',
+      );
+      rows.forEach((r, i) => {
+        update.run({
+          at: new Date(times[i] + delta).toISOString(),
+          initiator: r.initiator,
+          key: r.key,
+        });
+      });
+      return {
+        count: rows.length,
+        oldest: new Date(min + delta).toISOString(),
+        newest: new Date(max + delta).toISOString(),
+      };
+    })();
+  } finally {
+    db.close();
+  }
+}
+
 if (import.meta.main) {
   const { values } = parseArgs({
     options: {
@@ -268,8 +314,25 @@ if (import.meta.main) {
       today: { type: 'string' },
       db: { type: 'string' },
       volume: { type: 'string' },
+      'shift-keys': { type: 'boolean', default: false },
+      now: { type: 'string' },
     },
   });
+  if (values['shift-keys']) {
+    if (!values.db) {
+      console.error('Використання: bun perf/seed.js --shift-keys --db <шлях> [--now <ISO>]');
+      process.exit(2);
+    }
+    try {
+      const now = values.now ? new Date(values.now) : new Date();
+      const { count, oldest, newest } = shiftKeys({ dbPath: values.db, now });
+      console.log(`shift-keys db=${values.db} keys=${count} oldest=${oldest} newest=${newest}`);
+    } catch (error) {
+      console.error(error.message);
+      process.exit(1);
+    }
+    process.exit(0);
+  }
   if (!values.level || values.seed === undefined || !values.db === !values.volume) {
     console.error(
       'Використання: bun perf/seed.js --level S|M|L|XL --seed <ціле> (--db <шлях> | --volume <том>) [--today YYYY-MM-DD]',
