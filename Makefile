@@ -18,6 +18,9 @@ seed:
 load:
 	bun run perf:load --scenario $(SCENARIO) --url $(URL) --run $(RUN) --pools $(POOLS) --route "$(ROUTE)"
 
+local-load:
+	bun run perf:local-load --scenario $(SCENARIO) --level $(LEVEL) --seed $(SEED) --route "$(ROUTE)" --run $(RUN)
+
 profile:
 	bun run perf:profile --level $(LEVEL) --seed $(SEED) --route "$(ROUTE)"
 
@@ -27,4 +30,4 @@ db-analysis:
 lighthouse:
 	bun run perf:lighthouse --url $(URL)
 
-.PHONY: test mutation seed load profile db-analysis lighthouse
+.PHONY: test mutation seed load local-load profile db-analysis lighthouse
