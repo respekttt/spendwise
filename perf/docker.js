@@ -63,3 +63,22 @@ export async function waitReady(url, seconds = 20) {
   }
   throw new Error(`${url}/ready не відповів 200 за ${seconds} с`);
 }
+
+/**
+ * Чекає, поки `/ready` відповість 200 швидше за `fastMs`, до `seconds` с: сервер розібрав чергу.
+ * @returns мс від виклику до такої відповіді або `null`, якщо не дочекалися
+ */
+export async function waitResponsive(url, { seconds = 120, fastMs = 1000 } = {}) {
+  const started = Date.now();
+  while (Date.now() - started < seconds * 1000) {
+    const t = Date.now();
+    try {
+      const res = await fetch(`${url}/ready`, { signal: AbortSignal.timeout(fastMs) });
+      if (res.status === 200 && Date.now() - t < fastMs) return Date.now() - started;
+    } catch {
+      // тайм-аут або ще не слухає
+    }
+    await Bun.sleep(250);
+  }
+  return null;
+}
