@@ -1,7 +1,7 @@
 // Гроші (ADR 001): REAL з округленням до копійок у визначених точках.
 import { ValidationError } from './errors.js';
 
-export const MAX_MONEY = 1_000_000_000;
+export const MAX_MONEY   =   1_000_000_000;
 
 export const roundMoney = (value) => Math.round(value * 100) / 100;
 
