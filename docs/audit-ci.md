@@ -78,9 +78,11 @@ error: failed to push some refs to 'https://github.com/respekttt/spendwise'
 
 **Заборону переписування історії** перевірено за конфігурацією (розд. 1, правило `non_fast_forward`). Push, що переписує `main`, навмисно не робили: якби правило з якоїсь причини не спрацювало, історія `main` справді переписалася б, а DoD це забороняє.
 
-## 4. Ще не перевірено
+## 4. Тестові PR (сценарії 1, 2, критерій 3)
 
-Ці перевірки робляться тестовим PR з окремої гілки після мерджу PR #5, коли в `main` уже буде новий CI. PR закривається без мерджу; у цей розділ додаються посилання на прогони.
+Тестові PR з окремих гілок від `main` (`5c331ca`), 2026-12-05. Коміти — з `--no-verify`: CI має ловити те, що пройшло повз локальні хуки. Правки в PowerShell (`Set-Content` пише CRLF) у репозиторій потрапили з LF завдяки `.gitattributes` (`* text=auto eol=lf`): `git ls-files --eol` — `i/lf`, diff кожного PR — один рядок. PR закриваються без мерджу.
+
+Плановані перевірки:
 
 | Що (spec) | Як | Очікувано |
 |---|---|---|
@@ -93,8 +95,24 @@ error: failed to push some refs to 'https://github.com/respekttt/spendwise'
 
 У кожному випадку — скриншот недоступної кнопки мерджа.
 
+Результат:
+
+| PR | Зміна | Червоні job | `publish` | Мердж | Прогін |
+|---|---|---|---|---|---|
+| [#12](https://github.com/respekttt/spendwise/pull/12) формат | `MAX_MONEY   =   ` у `server/core/money.js` | `lint` (`Formatter would have printed…`) | `skipping` | `BLOCKED` | [47526050096](https://github.com/respekttt/spendwise/actions/runs/47526050096) |
+| [#8](https://github.com/respekttt/spendwise/pull/8) лінт, до фіксу | `const auditUnused = 1;` у `server/core/money.js` | **жодного**: `noUnusedVariables` — лише попередження (`!`), `biome check .` виходить з 0 | `skipping` | **`CLEAN`** | [47525981455](https://github.com/respekttt/spendwise/actions/runs/47525981455) |
+| [#8](https://github.com/respekttt/spendwise/pull/8) лінт, після фіксу ([PR #13](https://github.com/respekttt/spendwise/pull/13)) | те саме + `main` з фіксом (Update branch) | `lint` (`biome check --error-on-warnings .`) | `skipping` | `BLOCKED` | [47526417278](https://github.com/respekttt/spendwise/actions/runs/47526417278) |
+| [#9](https://github.com/respekttt/spendwise/pull/9) тест | `toBe(0.31)` у `tests/unit/core.test.js` | `test-unit` (`Expected: 0.31, Received: 0.3`) | `skipping` | `BLOCKED` | [47525990818](https://github.com/respekttt/spendwise/actions/runs/47525990818) |
+| [#10](https://github.com/respekttt/spendwise/pull/10) імпорт | `'./mony.js'` у `server/core/reports.js` | `build` (`Could not resolve: "./mony.js"`), `test-unit`, `test-integration`, `test-e2e`, `image` | `skipping` | `BLOCKED` | [47525998138](https://github.com/respekttt/spendwise/actions/runs/47525998138) |
+| [#11](https://github.com/respekttt/spendwise/pull/11) формат коміту | порожній коміт `оновив звіт` | `commits` (у лозі `ee96f93b346f52794301a086fb5c12a5648e25c8 оновив звіт`) | `skipping` | `BLOCKED` | [47526006431](https://github.com/respekttt/spendwise/actions/runs/47526006431) |
+
+- **Імпорт:** `test-unit` червоний, бо `reports.test.js` імпортує зламаний модуль; `image` — бо контейнер не стартує. Це відповідає spec: «тести, що імпортують зламаний модуль або запускають сервер».
+- **`publish` (критерій 3):** у всіх PR — `skipping`. На `push` у `main` після мерджу PR #13 ([47526399236](https://github.com/respekttt/spendwise/actions/runs/47526399236)) `publish` запустився після зелених `lint`, `test-*`, `build`, `image`.
+- `mergeStateStatus` — з `gh pr view <n> --json mergeStateStatus` до мерджу PR #13 (після нього всі, крім #8, — `BEHIND`).
+
 ## Що знайдено
 
 - Ruleset збігається зі spec і ADR 012 за всіма десятьма вимогами (розд. 1).
 - Порожній bypass діє і на власника: обидва push відхилено (розд. 2, 3).
 - `--force` з гілки-нащадка не перевіряє заборону force-push, бо історію він не переписує. Ця заборона доведена конфігурацією, а не прогоном (розд. 3).
+- **Лінт не блокував мердж** (розд. 4): з `preset: recommended` у Biome 2 невикористана змінна — попередження, `biome check` виходить з 0, `lint` зелений, PR #8 був `CLEAN`. Виправлено в [PR #13](https://github.com/respekttt/spendwise/pull/13): скрипт `check` — `biome check --error-on-warnings .`; після нього той самий PR — `lint` червоний, `BLOCKED`.
