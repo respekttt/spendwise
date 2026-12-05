@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite';
-import { afterAll, expect, test } from 'bun:test';
+import { afterAll, expect, setDefaultTimeout, test } from 'bun:test';
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +18,10 @@ import { appliedVersion, expectedVersion } from '../../server/db/migrate.js';
 import { createSqliteStore } from '../../server/repositories/sqlite/index.js';
 
 // perf/seed.js (specs/performance.md, розд. 4, критерій 2; ADR 015, «Засів») на рівні S.
+
+// Засів і запис БД на диск: на навантаженій машині (паралельний прогін perf/) тест
+// перевищував типові 5 с bun:test; 20 с — як SPAWN_TIMEOUT_MS у tests/e2e/startup.test.js.
+setDefaultTimeout(20_000);
 
 const dir = mkdtempSync(join(tmpdir(), 'spendwise-perf-seed-'));
 const TODAY = '2026-12-05';
