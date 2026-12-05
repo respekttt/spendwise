@@ -1,6 +1,6 @@
 # Spendwise — трекер витрат
 
-**Захист:** [Завдання 1 — DEFENSE.md](DEFENSE.md) · [Завдання 2 — DEFENSE-task2.md](DEFENSE-task2.md) · [Завдання 3 — DEFENSE-task3.md](DEFENSE-task3.md)
+**Захист:** [Завдання 1 — DEFENSE.md](DEFENSE.md) · [Завдання 2 — DEFENSE-task2.md](DEFENSE-task2.md) · [Завдання 3 — DEFENSE-task3.md](DEFENSE-task3.md)  · [Завдання 4 — DEFENSE-task4.md](DEFENSE-task4.md)
 
 Вебінструмент для одного користувача: облік витрат за категоріями, ліміти на 30 днів і звіти. Вимоги — у [`spec.md`](spec.md), маршрути й формати — у [`specs/api-contract.md`](specs/api-contract.md), схема БД — міграції в [`server/db/migrations/`](server/db/migrations/) (ADR 014), стандарти й ADR — у [`standards/`](standards/).
 
