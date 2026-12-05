@@ -3,8 +3,8 @@
 // IMAGE (за замовчуванням ghcr.io/respekttt/spendwise:main) друкується на старті. Кроки:
 // еталон у томі (засів в одноразовому контейнері, якщо його немає) → копія в spendwise.db →
 // зсув ключів ідемпотентності копії (--shift-keys) →
-// контейнер з BUN_OPTIONS="--cpu-prof --cpu-prof-md --cpu-prof-dir=/profiles" і каталогом профілів
-// з хоста → Н4 (routes) для ROUTE → /ready швидше за 1 с (до 120 с) → docker stop -t 120 (SIGTERM; Bun пише
+// контейнер у мережі spendwise-perf-net з BUN_OPTIONS="--cpu-prof --cpu-prof-md --cpu-prof-dir=/profiles" і каталогом профілів
+// з хоста → Н4 (routes) для ROUTE, k6 у тій самій мережі → /ready швидше за 1 с (до 120 с) → docker stop -t 120 (SIGTERM; Bun пише
 // профіль на виході; код виходу ≠ 0 — профіль недійсний) → логи →
 // server-latency.js → db-analysis.js на еталоні в тому самому образі.
 import { chmodSync, mkdirSync, readdirSync, statSync } from 'node:fs';
@@ -13,8 +13,10 @@ import { parseArgs } from 'node:util';
 import {
   describeImage,
   docker,
+  ensureNetwork,
   IMAGE,
   inImage,
+  NETWORK,
   VOLUME,
   waitReady,
   waitResponsive,
@@ -82,11 +84,15 @@ try {
   mkdirSync(profiles, { recursive: true });
   chmodSync(profiles, 0o777); // процес у контейнері — UID 1000
   docker(['rm', '-f', NAME], { capture: true, check: false });
+  ensureNetwork();
+  // Навантаження — по мережі Docker; порт на хост — лише для /ready (ADR 015, «Де працює k6»).
   docker([
     'run',
     '-d',
     '--name',
     NAME,
+    '--network',
+    NETWORK,
     '-p',
     `127.0.0.1:${values.port}:3000`,
     '-v',
@@ -99,11 +105,10 @@ try {
   ]);
   await waitReady(`http://127.0.0.1:${values.port}`);
 
-  const host = process.env.K6_IMAGE ? 'host.docker.internal' : '127.0.0.1';
   const code = await runLoad({
     scenario: 'routes',
     route: values.route,
-    url: `http://${host}:${values.port}`,
+    network: NETWORK,
     run,
     pools,
     short: values.short,

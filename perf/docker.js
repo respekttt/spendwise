@@ -6,6 +6,10 @@ import { fileURLToPath } from 'node:url';
 
 export const IMAGE = process.env.IMAGE || 'ghcr.io/respekttt/spendwise:main';
 export const VOLUME = 'spendwise-perf';
+/** Спільна мережа застосунку й k6 локально (ADR 015, «Де працює k6»); між прогонами не видаляється. */
+export const NETWORK = 'spendwise-perf-net';
+/** Та сама версія, що нативний k6 для staging (perf/README.md, «Що встановити»). */
+export const K6_IMAGE = 'grafana/k6:2.4.0';
 export const perfDir = resolve(fileURLToPath(new URL('.', import.meta.url)));
 export const resultsDir = join(perfDir, 'results');
 
@@ -40,6 +44,49 @@ export function inImage(volume, args, options) {
     ],
     options,
   );
+}
+
+/** Створює NETWORK, якщо її немає. */
+export function ensureNetwork() {
+  const r = Bun.spawnSync(['docker', 'network', 'create', NETWORK], { stderr: 'pipe' });
+  const err = r.stderr.toString();
+  if (r.exitCode !== 0 && !err.includes('already exists')) {
+    throw new Error(`docker network create ${NETWORK}: ${err.trim()}`);
+  }
+}
+
+const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[A-Za-z]`, 'g');
+
+/**
+ * Потоковий `docker stats` (spec 5.1, критерій 6) у `file`: рядки контейнерів `names` з міткою
+ * часу UTC. Не `--no-stream` у циклі: кожен такий виклик сам триває 1–2 с (два заміри CPU).
+ * Без імен контейнерів: k6 стартує пізніше, а потік без аргументів підхоплює нові контейнери.
+ * @returns функція зупинки; дописує файл
+ */
+export function startStats(file, names) {
+  const proc = Bun.spawn(['docker', 'stats', '--format', '{{.Name}} {{.CPUPerc}} {{.MemUsage}}'], {
+    stdout: 'pipe',
+    stderr: 'inherit',
+  });
+  const out = Bun.file(file).writer();
+  const done = (async () => {
+    const decoder = new TextDecoder();
+    let rest = '';
+    for await (const chunk of proc.stdout) {
+      const lines = (rest + decoder.decode(chunk, { stream: true })).split('\n');
+      rest = lines.pop();
+      const at = new Date().toISOString();
+      for (const raw of lines) {
+        const line = raw.replace(ANSI, '').trim();
+        if (names.some((n) => line.startsWith(`${n} `))) out.write(`${at} ${line}\n`);
+      }
+    }
+    await out.end();
+  })();
+  return async () => {
+    proc.kill();
+    await done;
+  };
 }
 
 /** Образ, його digest і GIT_SHA — для звіту. */

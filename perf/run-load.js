@@ -5,12 +5,14 @@
 // k6 пише summary.json і сирі точки --out json=perf/results/<RUN>/points.json; потім client-latency.js.
 // --container (лише локально): логи свого контейнера за проміжок прогону → server.log → server-latency.js.
 // На staging логи знімаються вручну в сеансі SSH (perf/README.md): скрипт до VM не звертається.
-// K6_IMAGE=grafana/k6:<версія> — k6 з офіційного образу Docker замість k6 на PATH; тоді
-// --pools має лежати в репозиторії, а --url для локального сервера — http://host.docker.internal:3000.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+// CLI — нативний k6 з PATH (staging). Локально runLoad викликають profile.js і local-load.js з
+// `network`: k6 — контейнер K6_IMAGE у тій самій мережі Docker, що й застосунок (ADR 015, «Де працює
+// k6»), BASE_URL — http://<container>:3000; під час прогону — потоковий docker stats → stats.txt.
+
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { perfDir } from './docker.js';
+import { docker, K6_IMAGE, perfDir, startStats } from './docker.js';
 import { stages } from './stages.js';
 import { WARMUP_S } from './stats.js';
 
@@ -36,16 +38,25 @@ export function warmupFor({ scenario, short, warmup }) {
   return seconds;
 }
 
+const K6_NAME = 'spendwise-k6';
+
 /** @returns {Promise<number>} код виходу k6 */
-export async function runLoad({ scenario, url, run, pools, route, short, container, ...given }) {
+export async function runLoad({
+  scenario,
+  run,
+  pools,
+  route,
+  short,
+  container,
+  network,
+  ...given
+}) {
   const warmup = warmupFor({ scenario, short, warmup: given.warmup }); // до k6
+  const url = network ? `http://${container}:3000` : given.url; // localhost у контейнері k6 — сам k6
   const dir = join('perf', 'results', run);
   mkdirSync(dir, { recursive: true });
-  const k6Image = process.env.K6_IMAGE;
-  // k6 відкриває файли відносно скрипта, тож шлях пулів — абсолютний (у контейнері — під /w).
-  const poolsPath = k6Image
-    ? `/w/${relative(repoRoot, resolve(pools)).replaceAll('\\', '/')}`
-    : resolve(pools);
+  // k6 відкриває файли відносно скрипта, тож шлях пулів — абсолютний.
+  const poolsPath = network ? `/pools/${basename(pools)}` : resolve(pools);
   const env = { SCENARIO: scenario, BASE_URL: url, RUN: run, POOLS: poolsPath, ROUTE: route ?? '' };
   if (short) env.SHORT = '1';
   const k6Args = [
@@ -55,22 +66,42 @@ export async function runLoad({ scenario, url, run, pools, route, short, contain
     `json=${dir.replaceAll('\\', '/')}/points.json`,
     'perf/load.js',
   ];
-  const command = k6Image
-    ? [
-        'docker',
-        'run',
-        '--rm',
-        '--mount',
-        `type=bind,src=${repoRoot},dst=/w`,
-        '-w',
-        '/w',
-        k6Image,
-        ...k6Args,
-      ]
-    : ['k6', ...k6Args];
-  console.log(`k6: ${k6Image ?? 'k6 на PATH'}; сценарій ${scenario}, ${url}, мітка ${run}`);
-  const k6 = Bun.spawn(command, { cwd: repoRoot, stdout: 'inherit', stderr: 'inherit' });
-  const code = await k6.exited;
+  let command = ['k6', ...k6Args];
+  if (network) {
+    chmodSync(dir, 0o777); // k6 в образі — не root
+    // perf/ лише для читання; у ньому — пули й каталог прогону (summary.json, points.json).
+    command = [
+      'docker',
+      'run',
+      '--rm',
+      '--name',
+      K6_NAME,
+      '--network',
+      network,
+      '--mount',
+      `type=bind,src=${perfDir},dst=/w/perf,readonly`,
+      '--mount',
+      `type=bind,src=${dirname(resolve(pools))},dst=/pools,readonly`,
+      '--mount',
+      `type=bind,src=${resolve(dir)},dst=/w/perf/results/${run}`,
+      '-w',
+      '/w',
+      K6_IMAGE,
+      ...k6Args,
+    ];
+  }
+  console.log(
+    `k6: ${network ? `${K6_IMAGE} у мережі ${network}` : 'k6 на PATH'}; сценарій ${scenario}, ${url}, мітка ${run}`,
+  );
+  let code;
+  const stopStats = network ? startStats(join(dir, 'stats.txt'), [container, K6_NAME]) : null;
+  try {
+    if (network) docker(['rm', '-f', K6_NAME], { capture: true, check: false });
+    code = await Bun.spawn(command, { cwd: repoRoot, stdout: 'inherit', stderr: 'inherit' }).exited;
+  } finally {
+    if (network) docker(['rm', '-f', K6_NAME], { capture: true, check: false });
+    await stopStats?.();
+  }
 
   const summaryPath = join(dir, 'summary.json');
   if (!existsSync(summaryPath)) {
