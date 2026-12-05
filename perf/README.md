@@ -8,11 +8,12 @@
 |---|---|---|
 | Bun | 1.4.4 (`packageManager`) | усі скрипти `perf/` |
 | Docker | Docker Desktop (перевірено на Engine 29.8.2) | локальний образ, засів, профіль, аналіз БД |
-| k6 | 2.4.0 | генератор навантаження |
+| k6 | 2.4.0 | генератор навантаження на staging (нативний, на PATH) |
+| образ `grafana/k6` | `grafana/k6:2.4.0` (та сама версія) | генератор локально: контейнер у мережі Docker із застосунком |
 | Node + npx | 22 (ADR 011) | Lighthouse CLI |
 | Chrome | будь-яка стабільна; версія потрапляє у звіт Lighthouse | Lighthouse |
 
-k6 на Windows можна поставити з `winget install k6 --source winget` (див. `k6 version`). Інший варіант — нічого не ставити, а взяти офіційний образ: `$env:K6_IMAGE = "grafana/k6:2.4.0"`. Тоді `perf:load` запускає k6 у Docker. Файл пулів має лежати в репозиторії. Локальний сервер у такому разі доступний як `http://host.docker.internal:3000`.
+k6 на Windows можна поставити з `winget install k6 --source winget` (див. `k6 version`); він потрібен лише для staging. Локальні прогони (`perf:local-load`, `perf:profile`) самі запускають k6 з образу `grafana/k6:2.4.0`.
 
 Скрипти запускаються з кореня репозиторію. Без `make` (у PowerShell) — ті самі `bun run perf:…`.
 
@@ -21,9 +22,10 @@ k6 на Windows можна поставити з `winget install k6 --source win
 | Команда | Що робить |
 |---|---|
 | `make seed LEVEL=M SEED=42` | засів в одноразовому контейнері з `IMAGE` у том `spendwise-perf`, файл `/data/perf/perf-M-42.db`; копія пулів — `perf/results/pools/` |
-| `make load SCENARIO=typical URL=… RUN=… LEVEL=M` | прогін k6 і `client-latency.js`; результати в `perf/results/<RUN>/` |
-| `make profile ROUTE="GET /expenses" LEVEL=M` | локально: профіль CPU (Н4 для `ROUTE`), `server-latency.js`, аналіз БД еталона |
-| `make db-analysis LEVEL=M` | аналіз запитів E1, R1, R2, E2 на еталоні в тому, в образі |
+| `make load SCENARIO=typical URL=… RUN=… LEVEL=M` | staging: прогін нативного k6 і `client-latency.js`; результати в `perf/results/<RUN>/` |
+| `make local-load SCENARIO=growth LEVEL=S RUN=…` | локально однією командою: еталон, зсув ключів, застосунок і k6 у мережі Docker, затримка клієнта й сервера, `docker stats` |
+| `make profile ROUTE="GET /expenses" LEVEL=M` | локально: профіль CPU (Н4 для `ROUTE`), `server-latency.js`, аналіз БД на копії еталона |
+| `make db-analysis LEVEL=M` | аналіз запитів E1, R1, R2, E2 на копії еталона в тому (після зсуву ключів), в образі |
 | `make lighthouse URL=https://…/` | Н6: mobile і desktop по 3 прогони, медіана |
 
 Змінні: `LEVEL` (`S|M|L|XL`, за замовчуванням `M`), `SEED` (`42`), `SCENARIO` (`typical|peak|growth|routes|soak` для Н1–Н5), `URL`, `RUN` (мітка прогону; за замовчуванням `<SCENARIO>-<LEVEL>`, тож для повторів задавайте свою, наприклад `typical-M-1`), `ROUTE` (для `routes` і `profile`), `POOLS` (за замовчуванням `perf/results/pools/perf-<LEVEL>-<SEED>.db.pools.json`). Образ — змінна оточення `IMAGE`, за замовчуванням `ghcr.io/respekttt/spendwise:main`. Команди друкують образ, його digest і `GIT_SHA`.
@@ -49,18 +51,22 @@ bun run perf:seed --shift-keys --db C:\tmp\spendwise.db --now 2026-12-05T12:00:0
 
 ### `perf:load` — прогін k6
 
+Нативний k6 з PATH, для staging. Локально — `perf:local-load` (нижче), він викликає той самий код з k6 у контейнері.
+
 ```powershell
-bun run perf:load --scenario typical --url http://localhost:3000 --run typical-M-1 --pools perf/results/pools/perf-M-42.db.pools.json
-bun run perf:load --scenario routes --route "GET /expenses" --url … --run routes-L-1 --pools …
-bun run perf:load --scenario peak --url … --run peak-M-1 --pools … --container spendwise-local   # локально: ще й логи свого контейнера
-bun run perf:load --scenario typical --short --warmup 0 …                                         # перевірка інструмента: 20 с, сходинки по 5 с
+bun run perf:load --scenario typical --url $URL --run typical-M-1 --pools perf/results/pools/perf-M-42.db.pools.json
+bun run perf:load --scenario routes --route "GET /expenses" --url $URL --run routes-L-1 --pools …
+bun run perf:load --scenario typical --short …                                    # перевірка інструмента: 20 с, сходинки по 5 с
 ```
+
+Прогрів (`--warmup`) — 30 с, у `--short` — 5 с; явно заданий має пріоритет. Якщо прогрів не коротший за сценарій, а для `peak` — за першу сходинку, скрипт зупиняється до запуску k6: інакше всі запити потрапили б у прогрів і таблиці були б порожні. Тому для `peak --short` (сходинки по 5 с) прогрів треба задати явно, наприклад `--warmup 2`.
 
 У `perf/results/<RUN>/` з'являються:
 
 - `summary.json` — версія на початку, час старту й кінця (UTC), сходинки, кількість запланованих, виконаних і пропущених ітерацій, кількість `404`, ознака `valid` і причини недійсності;
 - `points.json` — сирі точки k6 (`--out json`); приблизно 3,3 КБ на запит: Н1 (3 000 запитів) — ~10 МБ, повний Н2 (~47 100) — ~150 МБ;
-- `client-latency.json` — p50/p95/p99/max за маршрутом і загалом, коди, частка помилок і тайм-аутів, а по сходинках ще й досягнута частота та частка пропущених ітерацій.
+- `client-latency.json` — p50/p95/p99/max за маршрутом і загалом, коди, частка помилок і тайм-аутів, а по сходинках ще й досягнута частота та частка пропущених ітерацій;
+- локально ще `server.log` і `server-latency.json` (логи контейнера застосунку за проміжок прогону) та `stats.txt` — потоковий `docker stats` контейнерів застосунку й k6, кожен рядок з часом UTC: `<час> <контейнер> <CPU %> <пам'ять>`.
 
 Прогін недійсний, якщо: `GET /version` наприкінці інший або не відповів; трапився хоч один `404`; вичерпано пул `DELETE`; для сталих сценаріїв `dropped_iterations > 0`. Для `peak` діє аварійна зупинка: помилок понад 5 % або пропущених понад 5 % запланованих ітерацій. Код виходу k6 у такому разі — 99. Межу визначають після прогону, за `server-latency.json` і `client-latency.json`.
 
@@ -74,7 +80,7 @@ bun run perf:server-latency --run peak-M-1 --log C:\Users\me\perf-peak-M-1.log
 bun run perf:client-latency --run peak-M-1
 ```
 
-Обидва скрипти рахують перцентилі методом nearest-rank (`perf/stats.js`), відкидають перші 30 с від старту з `summary.json` (`--warmup`) і ділять прогін на вікна сходинок: старт плюс тривалості. Серверний скрипт відбирає рядки за `bpId` з префіксом `perf-<RUN>-`. Метод і URL він бере з `incoming request` того самого `reqId` і зводить URL до шаблону маршруту. Рядки не-JSON пропускає й рахує. Точка k6 має час завершення запиту чи ітерації, тож коли система насичена, повільні ітерації потрапляють у вікно наступної сходинки.
+Обидва скрипти рахують перцентилі методом nearest-rank (`perf/stats.js`), відкидають перші 30 с від старту з `summary.json` (`--warmup`; `perf:load`, `perf:local-load` і `perf:profile` у `--short` передають 5 с) і ділять прогін на вікна сходинок: старт плюс тривалості. Серверний скрипт відбирає рядки за `bpId` з префіксом `perf-<RUN>-`. Метод і URL він бере з `incoming request` того самого `reqId` і зводить URL до шаблону маршруту. Рядки не-JSON пропускає й рахує. Точка k6 має час завершення запиту чи ітерації, тож коли система насичена, повільні ітерації потрапляють у вікно наступної сходинки.
 
 ### `perf:profile` — профіль CPU і аналіз БД локально
 
@@ -82,15 +88,16 @@ bun run perf:client-latency --run peak-M-1
 bun run perf:profile --level M --seed 42 --route "GET /expenses"
 ```
 
-Кроки скрипта:
+Кроки скрипта (1–2 і запуск контейнера — спільні з `perf:local-load`, `perf/local.js`):
 
 1. Якщо еталона в томі `spendwise-perf` немає, засіває його.
 2. Копіює еталон у `spendwise.db` і зсуває на копії `created_at` ключів ідемпотентності (`--shift-keys`).
-3. Запускає `spendwise-profile` з `BUN_OPTIONS="--cpu-prof --cpu-prof-md --cpu-prof-dir=/profiles"`. Профілі пишуться в `perf/results/<RUN>/profiles/` на хості.
-4. Проганяє Н4 для `ROUTE`.
-5. Зупиняє контейнер командою `docker stop` (`SIGTERM`) і перевіряє, що з'явився `.cpuprofile`.
-6. Рахує `server-latency.json` за логами контейнера.
-7. Запускає `db-analysis.js` на еталоні в тому самому образі.
+3. Запускає `spendwise-profile` у мережі `spendwise-perf-net` з `BUN_OPTIONS="--cpu-prof --cpu-prof-md --cpu-prof-dir=/profiles"`. Профілі пишуться в `perf/results/<RUN>/profiles/` на хості.
+4. Проганяє Н4 для `ROUTE`: k6 — контейнер `grafana/k6:2.4.0` у тій самій мережі.
+5. Рахує `server-latency.json` за логами контейнера.
+6. Чекає, поки `GET /ready` з хоста відповість швидше ніж за 1 с (до 120 с): під важким маршрутом сервер ще розбирає чергу. Не дочекався — попередження, і зупинка однаково.
+7. Зупиняє контейнер командою `docker stop -t 120` (`SIGTERM`) і друкує код виходу. Код не `0` (наприклад, 137 — `SIGKILL`) — «профіль недійсний», і скрипт завершується з кодом ≠ 0, навіть якщо `.cpuprofile` є.
+8. Запускає `db-analysis.js` на копії еталона в тому самому образі.
 
 `.cpuprofile` відкривається в Chrome DevTools (вкладка Performance). `.md` — той самий профіль у markdown. Профіль охоплює весь час життя процесу, разом зі стартом.
 
@@ -109,7 +116,7 @@ bun run perf:db-analysis --db C:\tmp\perf-S-42.db --runs 100               # Bun
 - кількість рядків і байти JSON;
 - `journal_mode` і `synchronous` до будь-яких змін.
 
-SQL — ті самі об'єкти `SQL`, що в `server/repositories/sqlite/`. Запити E2 виконуються в `BEGIN IMMEDIATE … ROLLBACK`, тож еталон не змінюється. `today` за замовчуванням — поточна київська дата, як у сервера; R2 бере попередній місяць (`--month`). Результат — `perf/results/db-analysis/<файл>.json`. `.scanstats` перевіряється один раз вручну командою `sqlite3` (ADR 015).
+SQL — ті самі об'єкти `SQL`, що в `server/repositories/sqlite/`. Аналіз іде на копії еталона (`<БД>.analysis` поруч, після аналізу видаляється) після того самого зсуву ключів, що перед прогоном: еталон лише читається. Запити E2 виконуються в `BEGIN IMMEDIATE … ROLLBACK`, а кожен із 100 повторів — у власному `SAVEPOINT … ROLLBACK TO … RELEASE`, тож усі повтори починають з того самого стану. Окремо від медіани й p95 друкується час першого виконання. Для запитів запису — `changes` першого повтору: для `deleteOlderThan` на зсунутій копії це `0`, ключ засіву не прострочений, як і в прогоні. `cutoff` — `now − 24 год`, як у сервера (ADR 010). `today` за замовчуванням — поточна київська дата, як у сервера; R2 бере попередній місяць (`--month`). Результат — `perf/results/db-analysis/<файл>.json`. `.scanstats` перевіряється один раз вручну командою `sqlite3` (ADR 015).
 
 ### `perf:lighthouse`
 
@@ -122,6 +129,8 @@ bun run perf:lighthouse --url https://74-152-54-45.sslip.io/
 ## Процедура прогону на staging
 
 Генератор працює на моїй машині (Windows, PowerShell), застосунок — на VM. `make load` до VM не звертається: скрипт знає лише `URL`. Усе, що відбувається на VM, — ручні кроки в сеансі SSH. Нижче `<VM>` — SSH-адреса VM. `URL` — адреса staging зі spec, розд. 3.2.
+
+Команди для VM вставляйте з переносами рядків LF. Якщо скопіювати їх з файлу з CRLF (Windows), `\r` потрапляє в аргументи, і bash ламає `systemctl` (`Unit spendwise-agent.timer\r not found`) і `git`.
 
 ### Перед серією
 
@@ -237,6 +246,14 @@ bun run perf:lighthouse --url https://74-152-54-45.sslip.io/
 
 4. Зупинити `vmstat` і цикл `docker stats` (`Ctrl+C`).
 
+**Прогони L з `GET /expenses`** (Н3, Н4) можуть вичерпати пам'ять VM. Під час прогону стежте за `free -m` у ще одному сеансі SSH (`watch -n 1 free -m`). Якщо колір упав, `docker ps -a` покаже його як `Exited (137)`, а
+
+```bash
+docker inspect -f '{{.State.OOMKilled}}' "spendwise-$ACTIVE"
+```
+
+— `true`. Прогін тоді недійсний, а сам факт — результат для Г5 (spec 7): запишіть рівень, маршрут, вивід `free -m` і `docker inspect`. Щоб відновити, повторіть кроки з «Перед кожним прогоном»: підкласти еталон, зсунути ключі, запустити колір, дочекатися `/ready`.
+
 ### Після прогону
 
 1. **Моя машина:** взяти час старту й кінця з `summary.json`.
@@ -311,26 +328,24 @@ bun run perf:lighthouse --url https://74-152-54-45.sslip.io/
 
 ## Локальні прогони (Н3 з XL, Н4)
 
-Той самий образ, БД в іменованому томі, не на диску Windows (spec 6). Для Н4 з профілем досить `make profile`. Для прогону без профілю:
+Той самий образ, БД в іменованому томі, не на диску Windows (spec 6). Для Н4 з профілем — `make profile`, без профілю — одна команда:
 
 ```powershell
-make seed LEVEL=L
+make local-load SCENARIO=growth LEVEL=L RUN=growth-L-1
 ```
 
 ```powershell
-docker run --rm -v spendwise-perf:/data ghcr.io/respekttt/spendwise:main sh -c "rm -f /data/spendwise.db-journal && cp /data/perf/perf-L-42.db /data/spendwise.db"
+bun run perf:local-load --scenario routes --route "GET /expenses" --level M --run routes-M-1
+bun run perf:local-load --scenario growth --level S --short --run growth-S-check     # перевірка інструмента
 ```
 
-```powershell
-docker run -d --name spendwise-local -p 127.0.0.1:3000:3000 -v spendwise-perf:/data ghcr.io/respekttt/spendwise:main
-```
+Скрипт:
 
-```powershell
-bun run perf:load --scenario growth --url http://localhost:3000 --run growth-L-1 --pools perf/results/pools/perf-L-42.db.pools.json --container spendwise-local
-```
+1. Бере еталон рівня з тому `spendwise-perf` (якщо його немає — засіває) і копіює в `spendwise.db`.
+2. Зсуває на копії ключі ідемпотентності (`--shift-keys`).
+3. Запускає `spendwise-local` у мережі `spendwise-perf-net` і чекає `/ready`.
+4. Запускає k6 з образу `grafana/k6:2.4.0` у тій самій мережі: `BASE_URL=http://spendwise-local:3000`. Паралельно пише потоковий `docker stats` обох контейнерів у `stats.txt`.
+5. Знімає логи застосунку за проміжок прогону в `server.log` і рахує `server-latency.json`.
+6. Видаляє контейнер застосунку, зокрема коли щось упало.
 
-```powershell
-docker rm -f spendwise-local
-```
-
-З `--container` скрипт сам знімає логи контейнера за проміжок прогону в `server.log` і рахує `server-latency.json`.
+Чому мережа Docker, а не `localhost`: через проброс портів Docker Desktop клієнтська затримка великих відповідей спотворювалася (на M для `GET /expenses` p95 сервера 90 мс, клієнта 5 с), а контейнер-контейнер різниця «клієнт − сервер» показує саме чергу ([ADR 015](../standards/adr/015-load-profiling-tools.md), «Де працює k6»). Порт `127.0.0.1:3000` на хості лишається лише для перевірки `/ready`. Мережа між прогонами не видаляється.
