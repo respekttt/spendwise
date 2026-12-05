@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "bun server/db/migrate.js all && bun server/main.js",
-    "check": "biome check .",
+    "check": "biome check --error-on-warnings .",
     "check:staged": "biome check --staged --no-errors-on-unmatched",
     "test": "bun test",
     "test:unit": "bun test ./tests/unit",
