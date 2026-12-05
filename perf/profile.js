@@ -1,5 +1,5 @@
 // perf:profile — CPU-профіль і аналіз запитів БД локально (spec 6, 6.1, 7; ADR 015, «Профіль CPU»):
-//   bun perf/profile.js --level M --seed 42 --route "GET /expenses" [--run <RUN>] [--port 3000] [--short] [--warmup 30]
+//   bun perf/profile.js --level M --seed 42 --route "GET /expenses" [--run <RUN>] [--port 3000] [--short] [--warmup 30, у --short 5]
 // IMAGE (за замовчуванням ghcr.io/respekttt/spendwise:main) друкується на старті. Кроки:
 // еталон у томі (засів в одноразовому контейнері, якщо його немає) → копія в spendwise.db →
 // зсув ключів ідемпотентності копії (--shift-keys) →
@@ -10,7 +10,7 @@ import { chmodSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { describeImage, docker, IMAGE, inImage, VOLUME, waitReady } from './docker.js';
-import { runLoad } from './run-load.js';
+import { runLoad, warmupFor } from './run-load.js';
 
 const NAME = 'spendwise-profile';
 
@@ -22,9 +22,10 @@ const { values } = parseArgs({
     run: { type: 'string' },
     port: { type: 'string', default: '3000' },
     short: { type: 'boolean', default: false },
-    warmup: { type: 'string', default: '30' },
+    warmup: { type: 'string' },
   },
 });
+const warmup = values.warmup === undefined ? undefined : Number(values.warmup);
 const ref = `perf/perf-${values.level}-${values.seed}.db`;
 const slug = values.route.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const run = values.run ?? `profile-${values.level}-${slug}`;
@@ -33,6 +34,7 @@ const profiles = join(dir, 'profiles');
 const pools = join('perf', 'results', 'pools', `perf-${values.level}-${values.seed}.db.pools.json`);
 
 try {
+  warmupFor({ scenario: 'routes', short: values.short, warmup }); // до контейнера й k6
   console.log(`образ: ${describeImage()}`);
   console.log(`том: ${VOLUME}, еталон: /data/${ref}, мітка: ${run}`);
 
@@ -93,7 +95,7 @@ try {
     run,
     pools,
     short: values.short,
-    warmup: Number(values.warmup),
+    warmup,
     container: NAME,
   });
   if (code !== 0) console.error(`k6 завершився з кодом ${code}`);

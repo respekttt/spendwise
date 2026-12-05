@@ -6,6 +6,7 @@ import { SharedArray } from 'k6/data';
 import exec from 'k6/execution';
 import http from 'k6/http';
 import { Counter } from 'k6/metrics';
+import { durations, PEAK_RATES, stages } from './stages.js';
 
 const { SCENARIO, BASE_URL, RUN, POOLS, ROUTE } = __ENV;
 const SHORT = __ENV.SHORT === '1';
@@ -22,15 +23,8 @@ const MIX = [
   ['PUT /categories/:id', 2],
 ];
 
-/** spec 3.2. Сходинки Н2 — частота й тривалість, с. */
-const PEAK_RATES = [10, 25, 50, 100, 200, 400];
-const STEP_S = SHORT ? 5 : 60;
-const CONSTANT = {
-  typical: { rate: 10, seconds: SHORT ? 20 : 300 },
-  growth: { rate: 10, seconds: SHORT ? 20 : 180 },
-  routes: { rate: 20, seconds: SHORT ? 20 : 120 },
-  soak: { rate: 10, seconds: SHORT ? 20 : 1200 },
-};
+/** spec 3.2: тривалості — у stages.js, їх же перевіряє run-load.js. */
+const { STEP_S, CONSTANT } = durations(SHORT);
 
 if (!['peak', ...Object.keys(CONSTANT)].includes(SCENARIO)) {
   throw new Error(`SCENARIO: очікується typical|peak|growth|routes|soak, отримано ${SCENARIO}`);
@@ -40,11 +34,7 @@ if (SCENARIO === 'routes' && !MIX.some(([route]) => route === ROUTE)) {
   throw new Error(`ROUTE: очікується одне з: ${MIX.map(([r]) => r).join(', ')}`);
 }
 
-/** Сходинки прогону: { rate, start_s, duration_s }; для сталих сценаріїв — одна. */
-const STAGES =
-  SCENARIO === 'peak'
-    ? PEAK_RATES.map((rate, i) => ({ rate, start_s: i * STEP_S, duration_s: STEP_S }))
-    : [{ rate: CONSTANT[SCENARIO].rate, start_s: 0, duration_s: CONSTANT[SCENARIO].seconds }];
+const STAGES = stages(SCENARIO, SHORT);
 const PLANNED = STAGES.reduce((sum, s) => sum + s.rate * s.duration_s, 0);
 
 // Сервер приймає X-Process-Id лише за цим виразом (server/app.js), інакше підставляє свій reqId,
