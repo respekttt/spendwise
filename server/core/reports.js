@@ -1,6 +1,6 @@
 // Періоди, ліміти й звіти (ADR 001, ADR 003, контракт «Відповіді»).
 import { compareNames } from './categories.js';
-import { roundMoney } from './money.js';
+import { roundMoney } from './mony.js';
 import { addDays } from './time.js';
 
 /** Вікно `[today - 29, today]`. */
