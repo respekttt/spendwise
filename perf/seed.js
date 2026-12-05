@@ -16,8 +16,10 @@ import { requestHash } from '../server/core/idempotency.js';
 import { addDays, kyivToday, sqliteTimestamp } from '../server/core/time.js';
 import { KINDS, migrate } from '../server/db/migrate.js';
 
-const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
 const BATCH = 10_000;
+/** Ширина вікна `created_at` ключів ідемпотентності (spec 4.1, 4.3): після зсуву найстаріший молодший за TTL. */
+export const KEY_WINDOW_MS = 23 * HOUR_MS;
 
 /** spec 4.1. `categories` — разом з «Інше»; `days` — глибина `spent_at` (spec 4.2: S, M — 3 роки; L, XL — пропорційно, ~10 витрат на день). */
 export const LEVELS = {
@@ -157,6 +159,8 @@ export function seedDb({ level, seed, today, dbPath }) {
 
   mkdirSync(dirname(dbPath), { recursive: true });
   const rand = mulberry32(seed);
+  // Окремий потік того самого PRNG для часу ключів: решта засіву (суми, дати, пули) не зсувається.
+  const keyRand = mulberry32(seed ^ 0x9e3779b9);
   const db = new Database(dbPath, { create: true, strict: true });
   try {
     db.run('PRAGMA foreign_keys = ON');
@@ -191,8 +195,6 @@ export function seedDb({ level, seed, today, dbPath }) {
     const todayMs = Date.parse(`${today}T00:00:00Z`);
     // created_at (UTC) не раніше дня spent_at і не пізніше 00:00 UTC дня today (02:00–03:00 за Києвом).
     const createdCap = todayMs;
-    // Ключі старші за 24 год від будь-якого моменту дня today: прострочені однаково в кожному прогоні.
-    const keyCap = todayMs - 2 * DAY_MS;
 
     for (let start = 0; start < cfg.expenses; start += BATCH) {
       db.transaction(() => {
@@ -201,7 +203,7 @@ export function seedDb({ level, seed, today, dbPath }) {
           const u = rand();
           const spent_at = addDays(today, -Math.floor(cfg.days * u * u));
           const createdMs = Math.min(
-            Date.parse(`${spent_at}T00:00:00Z`) + (3 + rand() * 45) * 3_600_000,
+            Date.parse(`${spent_at}T00:00:00Z`) + (3 + rand() * 45) * HOUR_MS,
             createdCap,
           );
           const body = {
@@ -231,7 +233,8 @@ export function seedDb({ level, seed, today, dbPath }) {
                 limit_amount: limits.get(body.category_id),
                 spent: 0,
               }),
-              created_at: new Date(Math.min(createdMs, keyCap)).toISOString(),
+              // Вікно (today − 23 год, today]; перед прогоном зсувається до now (shiftKeys).
+              created_at: new Date(todayMs - keyRand() * KEY_WINDOW_MS).toISOString(),
             });
           }
         }
