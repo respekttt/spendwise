@@ -93,7 +93,7 @@ error: failed to push some refs to 'https://github.com/respekttt/spendwise'
 | Формат коміту (сценарій 2) | коміт `оновив звіт` | `commits` червоний, у лозі — хеш і перший рядок |
 | `publish` (критерій 3) | прогони вище | `publish` у PR не запускається; на `push` у `main` — лише після зелених перевірок |
 
-У кожному випадку — скриншот недоступної кнопки мерджа.
+У кожному випадку — стан мерджу (`mergeStateStatus` з `gh pr view`) і скрін перевірок PR.
 
 Результат:
 
@@ -109,6 +109,23 @@ error: failed to push some refs to 'https://github.com/respekttt/spendwise'
 - **Імпорт:** `test-unit` червоний, бо `reports.test.js` імпортує зламаний модуль; `image` — бо контейнер не стартує. Це відповідає spec: «тести, що імпортують зламаний модуль або запускають сервер».
 - **`publish` (критерій 3):** у всіх PR — `skipping`. На `push` у `main` після мерджу PR #13 ([47526399236](https://github.com/respekttt/spendwise/actions/runs/47526399236)) `publish` запустився після зелених `lint`, `test-*`, `build`, `image`.
 - `mergeStateStatus` — з `gh pr view <n> --json mergeStateStatus` до мерджу PR #13 (після нього всі, крім #8, — `BEHIND`).
+- Скріни — вкладка Checks кожного PR (знято без входу на GitHub, тому кнопки мерджа на них немає; стан мерджу — `mergeStateStatus` вище).
+
+Лінт до фіксу — усі job зелені, PR можна злити:
+
+![PR #8 до фіксу: усі перевірки зелені](img/audit-ci-pr8-lint-before.png)
+
+Лінт після фіксу (Update branch з `main`, де вже PR #13) — `lint` червоний:
+
+![PR #8 після фіксу: lint червоний](img/audit-ci-pr8-lint-after.png)
+
+![PR #12 формат: lint червоний](img/audit-ci-pr12-format.png)
+
+![PR #9 тест: test-unit червоний](img/audit-ci-pr9-test.png)
+
+![PR #10 імпорт: build, test-*, image червоні](img/audit-ci-pr10-import.png)
+
+![PR #11 формат коміту: commits червоний](img/audit-ci-pr11-commit.png)
 
 ## Що знайдено
 
