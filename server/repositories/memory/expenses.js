@@ -2,6 +2,13 @@ import { ValidationError } from '../../core/errors.js';
 import { sqliteTimestamp } from '../../core/time.js';
 
 const inRange = (e, from, to) => e.spent_at >= from && e.spent_at <= to;
+/** Порядок E1: `spent_at` DESC, `id` DESC. */
+const byNewest = (a, b) => b.spent_at.localeCompare(a.spent_at) || b.id - a.id;
+/** Строго після курсора в порядку E1; `YYYY-MM-DD` порівнюються як рядки. */
+const after =
+  ({ spent_at, id }) =>
+  (e) =>
+    e.spent_at < spent_at || (e.spent_at === spent_at && e.id < id);
 
 /** @param {{ enter: (repo: string, method: string) => any, now: () => Date }} db */
 export function createExpensesRepo(db) {
@@ -18,7 +25,15 @@ export function createExpensesRepo(db) {
     list() {
       return enter('list')
         .expenses.map((e) => ({ ...e }))
-        .sort((a, b) => b.spent_at.localeCompare(a.spent_at) || b.id - a.id);
+        .sort(byNewest);
+    },
+    /** Не більше `limit` витрат строго після `cursor` (`null` — з початку), у порядку E1. */
+    listPage(cursor, limit) {
+      const rows = enter('listPage').expenses;
+      return (cursor ? rows.filter(after(cursor)) : rows)
+        .toSorted(byNewest)
+        .slice(0, limit)
+        .map((e) => ({ ...e }));
     },
     /** @returns {import('../../models.js').Expense} */
     insert({ category_id, amount, description, spent_at }) {

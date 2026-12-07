@@ -6,6 +6,10 @@ const COLUMNS = 'id, category_id, amount, description, spent_at, created_at';
 
 export const SQL = {
   list: `SELECT ${COLUMNS} FROM expenses ORDER BY spent_at DESC, id DESC`,
+  // E1: перша сторінка й наступна — різні запити, щоб умова курсора не псувала план (db.md).
+  listFirstPage: `SELECT ${COLUMNS} FROM expenses ORDER BY spent_at DESC, id DESC LIMIT $limit`,
+  listPageAfter: `SELECT ${COLUMNS} FROM expenses WHERE (spent_at, id) < ($before_date, $before_id)
+ORDER BY spent_at DESC, id DESC LIMIT $limit`,
   insert: `INSERT INTO expenses (category_id, amount, description, spent_at, created_at)
 VALUES ($category_id, $amount, $description, $spent_at, $created_at) RETURNING ${COLUMNS}`,
   update: `UPDATE expenses
@@ -41,6 +45,11 @@ export function createExpensesRepo(db, now) {
     /** Нові спочатку: `spent_at` DESC, `id` DESC (E1). @returns {import('../../models.js').Expense[]} */
     list() {
       return q('list').all();
+    },
+    /** Не більше `limit` витрат строго після `cursor` (`null` — з початку), у порядку E1. */
+    listPage(cursor, limit) {
+      if (!cursor) return q('listFirstPage').all({ limit });
+      return q('listPageAfter').all({ before_date: cursor.spent_at, before_id: cursor.id, limit });
     },
     /** @returns {import('../../models.js').Expense} */
     insert({ category_id, amount, description, spent_at }) {

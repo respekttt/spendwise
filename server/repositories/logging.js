@@ -17,6 +17,7 @@ export const RESULTS = {
   },
   expenses: {
     list: rows,
+    listPage: rows,
     insert: written,
     update: written,
     delete: written,

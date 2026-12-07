@@ -154,6 +154,14 @@ describe('sqlite/expenses', () => {
     expect(e1).not.toContain('USE TEMP B-TREE FOR ORDER BY');
   });
 
+  test('плани E1 сторінками: перша — SCAN, наступна — SEARCH за expenses_spent_at, без TEMP B-TREE', () => {
+    const first = plan(EXPENSES.listFirstPage);
+    const after = plan(EXPENSES.listPageAfter);
+    expect(first).toContain('SCAN expenses USING INDEX expenses_spent_at');
+    expect(after).toContain('SEARCH expenses USING INDEX expenses_spent_at');
+    for (const detail of [first, after]) expect(detail).not.toContain('USE TEMP B-TREE');
+  });
+
   test('плани E2 (сума), R1/R2 (суми за категоріями), C4 (перенесення) — за індексом', () => {
     for (const sql of [EXPENSES.sumForCategory, EXPENSES.totalsByCategory, EXPENSES.moveAll]) {
       const detail = plan(sql);
