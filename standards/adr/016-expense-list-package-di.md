@@ -1,6 +1,6 @@
 # ADR 016: Список витрат — окремий пакет з портом, ручне впровадження залежностей, контракт на TypeScript
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-07
 - **Related spec:** `specs/api-contract.md` («Маршрути», «Вхідні поля», «Список витрат»), `specs/db.md` (E1), `specs/performance.md` (Out of Scope: «межа модуля й DI — ADR 016»), `docs/performance-report.md` (розд. 9, 10)
 - **Related ADR:** 004, 007, 009, 011, 012, 013, 015
