@@ -135,10 +135,12 @@ export interface ExpenseList {
 ### TypeScript і CI
 
 - `typescript` — `devDependency` з точною версією (ADR 004), лише для перевірки типів; виконує `.ts` Bun, збирає — `bun build`, як зараз.
+  - **Відхилення під час реалізації** (`fd3bdf6`): `6.0.3`, а не останній `7.0.2`. Stryker 10.1.1 розбирає `tsconfig.json` через JS-API TypeScript, якого в TS 7 немає, тож `bun run mutation` з TS 7 падає.
 - `tsconfig.json` у корені: `strict`, `noEmit`, `allowImportingTsExtensions`, `moduleResolution: "bundler"`, `module` і `target` — `ESNext`, `include` — лише `packages/**/*.ts`.
 - Скрипт `typecheck` = `tsc -p tsconfig.json`; входить у `bun run ci` і в job `lint` CI. Нового job і змін ruleset немає (ADR 012).
 - Biome лінтує й форматує `.ts` тими самими правилами.
 - `Dockerfile`: етап `deps` копіює `packages/*/package.json` до `bun install`, фінальний образ — і `packages/`. Без цього workspace-залежність не встановиться або посилання в `node_modules` вестиме в нікуди.
+  - **Відхилення під час реалізації:** `Dockerfile` копіює явний шлях `packages/expense-list/package.json`, а не шаблон, а `.dockerignore` (білий список, ADR 013) отримав `!packages/`. Тож новий пакет треба додати в обидва файли.
 
 ### Тести
 
