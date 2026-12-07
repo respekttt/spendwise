@@ -3,6 +3,7 @@ import {
   idempotencyHeaders,
   idempotencyKey,
   idParams,
+  listQuery,
   objectBody,
   sendCreated,
 } from './schemas.js';
@@ -15,7 +16,10 @@ import {
 export async function expenseRoutes(app, { services }) {
   const today = () => kyivToday(app.now());
 
-  app.get('/expenses', () => services.expenses.list());
+  // Правила limit і курсора — у бібліотеці списку; схема лише без приведення типів (ADR 016).
+  app.get('/expenses', { schema: { querystring: listQuery } }, (request) =>
+    services.expenseList.page(request.query),
+  );
 
   app.post(
     '/expenses',

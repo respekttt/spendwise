@@ -135,10 +135,10 @@ describe('sqlite/expenses', () => {
     expect(await tx.withTransaction(() => repo.moveAll(2, 1))).toBe(2);
   });
 
-  test('list: spent_at DESC, id DESC; totalsByCategory з назвами за період', async () => {
+  test('listPage: spent_at DESC, id DESC; totalsByCategory з назвами за період', async () => {
     const repo = expenses();
     const { list, totals } = await tx.withRead(() => ({
-      list: repo.list().map((e) => e.id),
+      list: repo.listPage(null, 1000).map((e) => e.id),
       totals: repo.totalsByCategory('2026-11-01', '2026-11-30'),
     }));
     expect(list).toEqual([3, 1, 2]);
@@ -146,12 +146,6 @@ describe('sqlite/expenses', () => {
       { category_id: 2, name: 'Їжа', total: 10 },
       { category_id: 3, name: 'Транспорт', total: 7 },
     ]);
-  });
-
-  test('план E1: зворотний обхід expenses_spent_at без TEMP B-TREE', () => {
-    const e1 = plan(EXPENSES.list);
-    expect(e1).toContain('SCAN expenses USING INDEX expenses_spent_at');
-    expect(e1).not.toContain('USE TEMP B-TREE FOR ORDER BY');
   });
 
   test('плани E1 сторінками: перша — SCAN, наступна — SEARCH за expenses_spent_at, без TEMP B-TREE', () => {

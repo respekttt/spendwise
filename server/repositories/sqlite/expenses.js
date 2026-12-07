@@ -5,6 +5,7 @@ import { sqliteTimestamp } from '../../core/time.js';
 const COLUMNS = 'id, category_id, amount, description, spent_at, created_at';
 
 export const SQL = {
+  // shortcut: лише для perf/db-analysis.js до його переходу на сторінки E1 — прибрати разом з ним.
   list: `SELECT ${COLUMNS} FROM expenses ORDER BY spent_at DESC, id DESC`,
   // E1: перша сторінка й наступна — різні запити, щоб умова курсора не псувала план (db.md).
   listFirstPage: `SELECT ${COLUMNS} FROM expenses ORDER BY spent_at DESC, id DESC LIMIT $limit`,
@@ -42,10 +43,6 @@ export function createExpensesRepo(db, now) {
   const q = (name) => db.query(SQL[name]);
 
   return {
-    /** Нові спочатку: `spent_at` DESC, `id` DESC (E1). @returns {import('../../models.js').Expense[]} */
-    list() {
-      return q('list').all();
-    },
     /** Не більше `limit` витрат строго після `cursor` (`null` — з початку), у порядку E1. */
     listPage(cursor, limit) {
       if (!cursor) return q('listFirstPage').all({ limit });

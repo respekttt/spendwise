@@ -10,14 +10,14 @@ const newStore = () => createMemoryStore({ seed: createSeed(T), now });
 const dump = (store) =>
   store.withRead(() => ({
     categories: store.categories.list(),
-    expenses: store.expenses.list(),
+    expenses: store.expenses.listPage(null, 1000),
     key: store.idempotencyKeys.find('local', 'k1'),
   }));
 
 describe('межі транзакції (ADR 007)', () => {
   test('метод репозиторію поза межею кидає помилку', () => {
     const store = newStore();
-    expect(() => store.expenses.list()).toThrow(/поза withTransaction/);
+    expect(() => store.expenses.listPage(null, 1000)).toThrow(/поза withTransaction/);
     expect(() => store.categories.getDefault()).toThrow(/поза withTransaction/);
     expect(() => store.idempotencyKeys.find('local', 'k')).toThrow(/поза withTransaction/);
   });
@@ -38,7 +38,9 @@ describe('межі транзакції (ADR 007)', () => {
 
   test('async-функція у withRead → TypeError', async () => {
     const store = newStore();
-    await expect(store.withRead(async () => store.expenses.list())).rejects.toThrow(TypeError);
+    await expect(store.withRead(async () => store.expenses.listPage(null, 1000))).rejects.toThrow(
+      TypeError,
+    );
   });
 
   test('продовження після await звертається до репозиторію вже поза межею', async () => {
@@ -46,7 +48,7 @@ describe('межі транзакції (ADR 007)', () => {
     let continuation;
     await expect(
       store.withTransaction(() => {
-        continuation = Promise.resolve().then(() => store.expenses.list());
+        continuation = Promise.resolve().then(() => store.expenses.listPage(null, 1000));
         return continuation;
       }),
     ).rejects.toThrow(TypeError);
@@ -114,11 +116,11 @@ describe('поведінка як у SQLite', () => {
   test('репозиторій повертає копії: зміна відповіді не змінює сховище', async () => {
     const store = newStore();
     await store.withRead(() => {
-      store.expenses.list()[0].amount = 1;
+      store.expenses.listPage(null, 1000)[0].amount = 1;
       store.categories.getById(2).name = 'Змінено';
     });
     const after = await store.withRead(() => ({
-      expense: store.expenses.list()[0],
+      expense: store.expenses.listPage(null, 1000)[0],
       category: store.categories.getById(2),
     }));
     expect(after.expense.amount).toBe(900.5);
@@ -153,7 +155,7 @@ describe('поведінка як у SQLite', () => {
 describe('статичний набір', () => {
   test('дати від today, вікно 30 днів', async () => {
     const store = newStore();
-    const expenses = await store.withRead(() => store.expenses.list());
+    const expenses = await store.withRead(() => store.expenses.listPage(null, 1000));
     expect(expenses.map((e) => [e.id, e.spent_at])).toEqual([
       [1, '2026-11-05'],
       [3, '2026-10-31'],

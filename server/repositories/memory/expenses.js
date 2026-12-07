@@ -21,12 +21,6 @@ export function createExpensesRepo(db) {
   };
 
   return {
-    /** Нові спочатку: `spent_at` DESC, `id` DESC (E1). @returns {import('../../models.js').Expense[]} */
-    list() {
-      return enter('list')
-        .expenses.map((e) => ({ ...e }))
-        .sort(byNewest);
-    },
     /** Не більше `limit` витрат строго після `cursor` (`null` — з початку), у порядку E1. */
     listPage(cursor, limit) {
       const rows = enter('listPage').expenses;

@@ -16,7 +16,6 @@ export const RESULTS = {
     limitsWithSpent: rows,
   },
   expenses: {
-    list: rows,
     listPage: rows,
     insert: written,
     update: written,

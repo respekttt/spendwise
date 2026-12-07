@@ -8,13 +8,13 @@ const seed = createSeed(T);
 const dump = (store) =>
   store.withRead(() => ({
     categories: store.categories.list(),
-    expenses: store.expenses.list(),
+    expenses: store.expenses.listPage(null, 1000),
   }));
 
 describe('межі транзакції SQLite-сховища (ADR 007)', () => {
   test('метод репозиторію поза межею кидає помилку', () => {
     const { store, db } = createTestStore({ storage: 'sqlite', seed });
-    expect(() => store.expenses.list()).toThrow(/поза withTransaction/);
+    expect(() => store.expenses.listPage(null, 1000)).toThrow(/поза withTransaction/);
     expect(() => store.categories.getDefault()).toThrow(/поза withTransaction/);
     expect(() => store.idempotencyKeys.find('local', 'k')).toThrow(/поза withTransaction/);
     db.close();
@@ -38,7 +38,7 @@ describe('межі транзакції SQLite-сховища (ADR 007)', () => 
     let continuation;
     await expect(
       store.withTransaction(() => {
-        continuation = Promise.resolve().then(() => store.expenses.list());
+        continuation = Promise.resolve().then(() => store.expenses.listPage(null, 1000));
         return continuation;
       }),
     ).rejects.toThrow(TypeError);
