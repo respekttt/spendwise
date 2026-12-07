@@ -8,7 +8,7 @@
 - **Промпти:** [`ai/prompt-0017-perf-tooling.md`](ai/prompt-0017-perf-tooling.md) → [`0018`](ai/prompt-0018-idempotency-keys-ttl.md) → [`0019`](ai/prompt-0019-perf-fixes-local-network.md) — інструменти `perf/`; [`0020`](ai/prompt-0020-expense-list-package.md) — бібліотека.
 - **Сесії:** `ai/sessions/0016`–`0020`.
 - **Звіт:** [`docs/performance-report.md`](docs/performance-report.md).
-- **PR:** [#14](https://github.com/respekttt/spendwise/pull/14) — інструменти, базова лінія, звіт, бібліотека й пагінація. Його мердж дав образ `1f358fe`, на якому знято серію «після». Розділ 12 звіту («до/після») і цей файл ідуть окремим PR.
+- **PR:** [#14](https://github.com/respekttt/spendwise/pull/14) — інструменти, базова лінія, звіт, бібліотека й пагінація. Його мердж дав образ `1f358fe`, на якому знято серію «після». Розділ 12 звіту («до/після») і цей файл — у [#15](https://github.com/respekttt/spendwise/pull/15).
 
 **2. Топ-3 розбіжності, які я знайшов і виправив:**
 
