@@ -2,7 +2,7 @@
 
 **Захист:** [Завдання 1 — DEFENSE.md](DEFENSE.md) · [Завдання 2 — DEFENSE-task2.md](DEFENSE-task2.md) · [Завдання 3 — DEFENSE-task3.md](DEFENSE-task3.md)  · [Завдання 4 — DEFENSE-task4.md](DEFENSE-task4.md)
 
-Вебінструмент для одного користувача: облік витрат за категоріями, ліміти на 30 днів і звіти. Вимоги — у [`spec.md`](spec.md), маршрути й формати — у [`specs/api-contract.md`](specs/api-contract.md), схема БД — міграції в [`server/db/migrations/`](server/db/migrations/) (ADR 014), стандарти й ADR — у [`standards/`](standards/).
+Вебінструмент для одного користувача: облік витрат за категоріями, ліміти на 30 днів і звіти. Вимоги — у [`spec.md`](spec.md), маршрути й формати — у [`specs/api-contract.md`](specs/api-contract.md), схема БД — міграції в [`server/db/migrations/`](server/db/migrations/) (ADR 014), стандарти й ADR — у [`standards/`](standards/). `GET /expenses` віддає список сторінками: `limit` (за замовчуванням 50, до 200) і курсор `before_date` + `before_id` останнього елемента попередньої сторінки (контракт, «Список витрат»).
 
 Поточний стан: API витрат, категорій і звітів працює на SQLite (`bun:sqlite`); in-memory сховище лишається тестовим дублером, і ті самі HTTP-тести проходять на обох (ADR 007). UI ще не оновлено під API.
 
@@ -62,6 +62,7 @@ $env:DB_PATH = 'C:\data\task2.db'; bun run start   # PowerShell
 | Команда | Що робить |
 |---|---|
 | `bun run check` | Biome: форматування й лінтер для JS/JSON/CSS у всьому проєкті. |
+| `bun run typecheck` | `tsc`: перевірка типів бібліотек `packages/` (TypeScript, ADR 016); решта коду — JS. |
 | `bun run check:staged` | Те саме лише для файлів з індексу Git (використовується в hook). |
 | `bun test` | Усі тести з `tests/`. |
 | `bun run test:unit` | Unit-тести `tests/unit/`: чисті функції `server/core/`. |
@@ -71,7 +72,7 @@ $env:DB_PATH = 'C:\data\task2.db'; bun run start   # PowerShell
 | `bun run mutation` (`make mutation`) | Мутаційне тестування `server/core/` (StrykerJS, unit-тести на кожному мутанті); звіти — у `reports/mutation/`, поза git. **Потрібен Node 22** — лише для цієї команди. |
 | `bun run smoke` | Лише smoke-тест (`tests/integration/smoke.test.js`). |
 | `bun run build` | Збірка `server/main.js` у `dist/` — перевірка, що імпорти розв'язуються. |
-| `bun run ci` | Повна перевірка: Biome, `test:all`, збірка. |
+| `bun run ci` | Повна перевірка: Biome, `typecheck`, `test:all`, збірка. |
 
 Рівні тестів і правила мутацій — [`specs/testing.md`](specs/testing.md), [ADR 011](standards/adr/011-testing-levels-and-mutation.md); результати мутацій — [`docs/mutation-report.md`](docs/mutation-report.md). `make` у Windows за замовчуванням немає — там ті самі команди через `bun run`.
 
@@ -95,7 +96,7 @@ Workflow — [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (GitHub Acti
 
 | Job | Що робить |
 |---|---|
-| `lint` | `bun run check`; `shellcheck deploy/*.sh` (агент деплою) |
+| `lint` | `bun run check`; `bun run typecheck`; `shellcheck deploy/*.sh` (агент деплою) |
 | `test-unit` | `bun run test:unit` |
 | `test-integration` | `bun run test:integration` |
 | `test-e2e` | `bun run test:e2e` |
@@ -141,6 +142,7 @@ server/
   db/transaction.js  BEGIN IMMEDIATE / DEFERRED, захист від async-функцій, ретраї на SQLITE_BUSY (ADR 010)
   db/migrate.js    runner міграцій і CLI (ADR 014)
   db/migrations/   NNNN-<вид>-<назва>.sql: schema, seed, index, data
+packages/expense-list/  бібліотека @spendwise/expense-list (TS): сторінка GET /expenses через порт { withRead, listPage } (ADR 016)
 public/            статичний UI
 tests/             тести Bun: unit/, integration/, e2e/, helpers/ (ADR 011)
 ```

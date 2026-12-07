@@ -108,7 +108,7 @@ bun run perf:db-analysis --volume spendwise-perf --db perf/perf-M-42.db    # в 
 bun run perf:db-analysis --db C:\tmp\perf-S-42.db --runs 100               # Bun цієї машини
 ```
 
-Для E1, R1 (обидва запити), R2 і запитів E2 з ідемпотентністю скрипт збирає:
+Для E1, R1 (обидва запити), R2 і запитів E2 з ідемпотентністю скрипт збирає (E1 після ADR 016 — два записи: `E1 first page`, перша сторінка з `limit` 50, і `E1 cursor page`, сторінка за курсором приблизно з середини списку):
 
 - `EXPLAIN QUERY PLAN`, використаний індекс і `TEMP B-TREE`;
 - `COUNT(*)` з тією самою умовою;
