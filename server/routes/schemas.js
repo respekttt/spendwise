@@ -8,6 +8,16 @@ export const idParams = {
   properties: { id: { type: 'integer', minimum: 1 } },
 };
 
+/** Query `GET /expenses`: три необов'язкові рядки; повторений параметр (масив) → 400 від схеми. */
+export const listQuery = {
+  type: 'object',
+  properties: {
+    limit: { type: 'string' },
+    before_date: { type: 'string' },
+    before_id: { type: 'string' },
+  },
+};
+
 /** Тіло — JSON-об'єкт; без значень за замовчуванням, щоб хеш ідемпотентності бачив тіло як є. */
 export const objectBody = { type: 'object' };
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 
 // AC 16: межі шарів ADR 007, sqlite/ ↔ memory/, правило імпорту server/context.js (ADR 009),
@@ -72,6 +72,33 @@ const LEVEL_RULES = [
   ],
 ];
 
+/** Межа бібліотеки `@spendwise/expense-list` (ADR 016, «Межа — тест імпортів»). */
+const LIB = '@spendwise/expense-list';
+const inLib = within('packages/expense-list');
+const LIB_RULES = [
+  [
+    (file) => !inLib(file),
+    (s) => s.startsWith(`${LIB}/`) || within('packages')(s),
+    'бібліотеку імпортують лише за назвою пакета',
+  ],
+  [inLib, (s) => !inLib(s), 'бібліотека → поза власними файлами'],
+  [within('server/routes'), (s) => s === LIB, 'routes → бібліотека'],
+];
+const DIRS = ['server', 'packages', 'tests', 'scripts', 'perf'];
+
+/** `server/errors.js` імпортує з бібліотеки лише `ListQueryError`. */
+const ERRORS_LIB_IMPORT = new RegExp(
+  `import\\s*\\{\\s*ListQueryError\\s*\\}\\s*from\\s*'${LIB}'`,
+  'g',
+);
+function errorsImportViolations({ file, source, imports }) {
+  if (file !== 'server/errors.js') return [];
+  const all = imports.filter((s) => s === LIB).length;
+  return all > (source.match(ERRORS_LIB_IMPORT)?.length ?? 0)
+    ? [{ file, rule: 'errors.js → лише ListQueryError' }]
+    : [];
+}
+
 /** @param {{ file: string, imports: string[] }[]} modules */
 function violations(modules, rules = RULES) {
   return modules.flatMap(({ file, imports }) =>
@@ -81,10 +108,12 @@ function violations(modules, rules = RULES) {
   );
 }
 
+/** `.js` і `.ts` каталогу (ADR 016); неіснуючий каталог — порожній список. */
 function modulesIn(dir) {
+  if (!existsSync(join(root, dir))) return [];
   return readdirSync(join(root, dir), { recursive: true })
     .map((p) => `${dir}/${p.replaceAll('\\', '/')}`)
-    .filter((p) => p.endsWith('.js'))
+    .filter((p) => /\.[jt]s$/.test(p) && !p.includes('node_modules/'))
     .map((file) => {
       const source = readFileSync(join(root, file), 'utf8');
       return { file, source, imports: importsOf(file, source) };
@@ -216,6 +245,56 @@ describe('межі шарів (ADR 007, ADR 009)', () => {
       },
     ];
     expect(violations(ok, LEVEL_RULES)).toEqual([]);
+  });
+
+  test('межа бібліотеки @spendwise/expense-list (ADR 016)', () => {
+    const modules = DIRS.flatMap(modulesIn);
+    expect(modules.some((m) => m.file === 'scripts/blue-green-check.js')).toBe(true);
+    expect(violations(modules, LIB_RULES)).toEqual([]);
+    expect(modules.flatMap(errorsImportViolations)).toEqual([]);
+    // Самоперевірка: кожне правило ловиться, дозволене — ні.
+    const fake = [
+      { file: 'server/services/x.js', imports: [`${LIB}/src/index.ts`] },
+      { file: 'tests/integration/x.test.js', imports: ['packages/expense-list/src/index.ts'] },
+      {
+        file: 'packages/expense-list/src/x.ts',
+        imports: ['server/core/errors.js', 'fastify', 'bun:sqlite', 'pino', 'node:fs'],
+      },
+      { file: 'server/routes/x.js', imports: [LIB] },
+    ];
+    expect(violations(fake, LIB_RULES).map((v) => `${v.file} ${v.spec}`)).toEqual([
+      `server/services/x.js ${LIB}/src/index.ts`,
+      'tests/integration/x.test.js packages/expense-list/src/index.ts',
+      'packages/expense-list/src/x.ts server/core/errors.js',
+      'packages/expense-list/src/x.ts fastify',
+      'packages/expense-list/src/x.ts bun:sqlite',
+      'packages/expense-list/src/x.ts pino',
+      'packages/expense-list/src/x.ts node:fs',
+      `server/routes/x.js ${LIB}`,
+    ]);
+    const ok = [
+      { file: 'server/services/index.js', imports: [LIB] },
+      { file: 'tests/integration/ok.test.js', imports: [LIB, 'bun:test'] },
+      {
+        file: 'packages/expense-list/src/index.ts',
+        imports: ['packages/expense-list/src/contract.ts'],
+      },
+    ];
+    expect(violations(ok, LIB_RULES)).toEqual([]);
+    const from = (clause) => `import ${clause} from '${LIB}';`;
+    const errorsJs = (source) => ({
+      file: 'server/errors.js',
+      source,
+      imports: importsOf('server/errors.js', source),
+    });
+    for (const bad of [
+      from('{ ListQueryError, parseListQuery }'),
+      from('* as lib'),
+      `${from('{ ListQueryError }')}\n${from('{ MAX_LIMIT }')}`,
+    ]) {
+      expect(errorsImportViolations(errorsJs(bad))).toHaveLength(1);
+    }
+    expect(errorsImportViolations(errorsJs(from('{ ListQueryError }')))).toEqual([]);
   });
 
   test('розбір імпортів: відносні шляхи розв’язуються від файлу', () => {

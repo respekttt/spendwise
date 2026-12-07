@@ -1,9 +1,13 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 // ADR 012, «Коміти»; spec ci-cd, розд. 2.1, критерій 2: тимчасовий git-репозиторій з комітами різних форматів.
+
+// beforeAll запускає десятки процесів git: на навантаженій машині це перевищувало типові 5 с
+// bun:test; 20 с — як SPAWN_TIMEOUT_MS у tests/e2e/startup.test.js.
+setDefaultTimeout(20_000);
 
 const script = resolve(import.meta.dir, '../../scripts/check-commits.js');
 let dir;

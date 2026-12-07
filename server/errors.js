@@ -2,6 +2,7 @@
 // Тіло будь-якої помилки — рівно `{ "error": "<рядок українською>" }`, `Content-Type: application/json`.
 // Модуль належить до HTTP-шару: його імпортують `app.js` і `server/routes/`, але не `server/core/`.
 // Доменні помилки (`server/core/errors.js`) переводяться в коди лише тут (ADR 007).
+import { ListQueryError } from '@spendwise/expense-list';
 import {
   DuplicateNameError,
   IdempotencyMismatchError,
@@ -13,6 +14,7 @@ import {
 /** Доменна помилка → HTTP-код; текст помилки публічний. */
 const DOMAIN_STATUS = [
   [ValidationError, 400],
+  [ListQueryError, 400],
   [DuplicateNameError, 400],
   [NotFoundError, 404],
   [IdempotencyMismatchError, 422],

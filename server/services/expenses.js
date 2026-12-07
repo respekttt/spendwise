@@ -1,4 +1,4 @@
-// Сценарії витрат (spec, сценарії 1, 2; db.md E1–E4).
+// Сценарії витрат (spec, сценарії 1, 2; db.md E2–E4). Список E1 — @spendwise/expense-list (ADR 016).
 import { NotFoundError, ValidationError } from '../core/errors.js';
 import { last30Days, limitWarning } from '../core/reports.js';
 import { parseExpenseInput } from '../core/validation.js';
@@ -24,8 +24,6 @@ export function createExpensesService({ store, logger, idempotent }) {
   }
 
   return {
-    list: () => store.withRead(() => expenses.list()),
-
     /** @returns `{ body, replayed }`; повтор будує тіло зі збереженого знімка (ADR 010) */
     async create(body, { today, idempotencyKey }) {
       const input = parseExpenseInput(body, today);

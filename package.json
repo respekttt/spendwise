@@ -7,6 +7,9 @@
   "engines": {
     "bun": ">=1.4.4"
   },
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
     "start": "bun server/db/migrate.js all && bun server/main.js",
     "check": "biome check --error-on-warnings .",
@@ -19,15 +22,26 @@
     "mutation": "bunx stryker run",
     "smoke": "bun test ./tests/integration/smoke.test.js",
     "build": "bun build server/main.js --target=bun --outdir=dist",
-    "ci": "bun run check && bun run test:all && bun run build"
+    "ci": "bun run check && bun run typecheck && bun run test:all && bun run build",
+    "perf:seed": "bun perf/seed.js",
+    "perf:load": "bun perf/run-load.js",
+    "perf:server-latency": "bun perf/server-latency.js",
+    "perf:client-latency": "bun perf/client-latency.js",
+    "perf:profile": "bun perf/profile.js",
+    "perf:local-load": "bun perf/local-load.js",
+    "perf:db-analysis": "bun perf/db-analysis.js",
+    "perf:lighthouse": "bun perf/lighthouse.js",
+    "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@spendwise/expense-list": "workspace:*",
     "@fastify/static": "10.1.10",
     "fastify": "5.12.8",
     "pino": "10.4.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.5",
-    "@stryker-mutator/core": "10.1.1"
+    "@stryker-mutator/core": "10.1.1",
+    "typescript": "6.0.3"
   }
 }

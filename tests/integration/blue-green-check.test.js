@@ -13,8 +13,8 @@ afterEach(async () => {
   app = undefined;
 });
 
-async function start(configure = () => {}) {
-  app = createApp({ store: createMemoryStore(), version: 'abc1234' });
+async function start(configure = () => {}, seed = {}) {
+  app = createApp({ store: createMemoryStore({ seed }), version: 'abc1234' });
   configure(app);
   await app.listen({ port: 0, host: '127.0.0.1' });
   return `http://127.0.0.1:${app.server.address().port}`;
@@ -38,6 +38,34 @@ test('без деплою: усі GET — 200, SHA один, кожен POST —
     expensesExactlyOnce: true,
   });
   expect(report.ok).toBe(false);
+});
+
+test('GET /expenses гортається сторінками по 200 до кінця: записи прогону знайдено за 450 чужими', async () => {
+  const urls = [];
+  // Чужі витрати — новіші за записи прогону, тож ті лежать на останній сторінці.
+  const expenses = Array.from({ length: 450 }, (_, i) => ({
+    id: i + 1,
+    category_id: 1,
+    amount: 1,
+    spent_at: '2999-01-01',
+  }));
+  const url = await start(
+    (a) =>
+      a.addHook('onRequest', async (request) => {
+        if (request.method === 'GET' && request.url.startsWith('/expenses')) urls.push(request.url);
+      }),
+    { expenses },
+  );
+  const report = await runCheck({ url, seconds: 1 });
+
+  expect(urls).toEqual([
+    '/expenses?limit=200',
+    '/expenses?limit=200&before_date=2999-01-01&before_id=251',
+    '/expenses?limit=200&before_date=2999-01-01&before_id=51',
+  ]);
+  expect(report.post.sent).toBeGreaterThanOrEqual(1);
+  expect(report.notOnce).toEqual([]);
+  expect(report.checks.expensesExactlyOnce).toBe(true);
 });
 
 test('503 з Retry-After → повтор з тим самим ключем, запис рівно один', async () => {

@@ -61,7 +61,7 @@ CREATE INDEX IF NOT EXISTS idempotency_keys_created_at ON idempotency_keys (crea
 | `sqlite_autoindex_categories_1` (`UNIQUE`) | `name_normalized` | дублікат назви (C2, C3) |
 | `categories_single_default` | `is_default WHERE is_default = 1` | одна «Інше»; пошук `D` (C4, старт) |
 | `expenses_category_spent_at` | `(category_id, spent_at)` | сума категорії за `W` (E2, E3, C3, R1); перенесення витрат і перевірка `RESTRICT` (C4) |
-| `expenses_spent_at` | `spent_at` (+ `rowid`) | список E1 без сортування; діапазон у звітах R1, R2 |
+| `expenses_spent_at` | `spent_at` (+ `rowid`) | сторінка списку E1 без сортування й без читання пропущених рядків; діапазон у звітах R1, R2 |
 | PK `idempotency_keys` | `(initiator, key)` | пошук ключа (I) |
 | `idempotency_keys_created_at` | `created_at` | видалення прострочених ключів (I) |
 
@@ -121,14 +121,19 @@ VALUES (:initiator, :key, :hash, :result_json, :now);
 
 ### Витрати
 
-**E1. `GET /expenses`** — `withRead`, 1 запит.
+**E1. `GET /expenses`** — `withRead`, 1 запит: сторінка списку (контракт API, «Список витрат»; ADR 016). Перша сторінка й наступні — два різні запити, бо умову курсора не можна «вимкнути» значенням `NULL`, не зіпсувавши план.
 
 ```sql
+-- перша сторінка
 SELECT id, category_id, amount, description, spent_at, created_at
-FROM expenses ORDER BY spent_at DESC, id DESC;
+FROM expenses ORDER BY spent_at DESC, id DESC LIMIT :limit;
+-- наступна сторінка: курсор — (spent_at, id) останнього елемента попередньої
+SELECT id, category_id, amount, description, spent_at, created_at
+FROM expenses WHERE (spent_at, id) < (:before_date, :before_id)
+ORDER BY spent_at DESC, id DESC LIMIT :limit;
 ```
 
-План: `SCAN expenses USING INDEX expenses_spent_at`, без `USE TEMP B-TREE FOR ORDER BY`: кожен запис вторинного індексу закінчується `rowid` (= `id`), тож потрібний порядок дає зворотний обхід індексу.
+Плани: перша сторінка — `SCAN expenses USING INDEX expenses_spent_at`, наступна — `SEARCH expenses USING INDEX expenses_spent_at (spent_at<?)`; обидві без `USE TEMP B-TREE FOR ORDER BY`. Кожен запис вторинного індексу закінчується `rowid` (= `id`), тож порядок дає зворотний обхід індексу, а курсор — пошук у ньому: читається не більше `limit` рядків (плюс рядки з тією самою датою, що й курсор). Нового індексу `(spent_at, id)` не потрібно. `OFFSET` не використовується: він читає всі пропущені рядки (перевірено на 100 000 рядків, SQLite 3.53.4, 2026-12-07: курсор у кінці списку — 0,03 мс, `OFFSET` на тій самій сторінці — 1,5 мс; гортання з `limit` 1, 7, 50, 200 повертає кожен рядок рівно раз, зокрема коли на одну дату кілька витрат).
 
 **E2. `POST /expenses`** — `withTransaction`; spec, сценарій 1.
 
@@ -268,7 +273,8 @@ R1 і R2 обслуговує той самий запит, один метод 
 
 ## Тести, що випливають
 
-- Плани E1, E2 (сума), R1, R2, C4 містять `USING … INDEX`, не містять `SCAN expenses`; E1 — без `USE TEMP B-TREE FOR ORDER BY`.
+- Плани E1, E2 (сума), R1, R2, C4 містять `USING … INDEX`; E2, R1, R2, C4 не містять `SCAN expenses`. E1: перша сторінка — `SCAN expenses USING INDEX expenses_spent_at`, наступна — `SEARCH expenses USING INDEX expenses_spent_at`; обидві без `USE TEMP B-TREE FOR ORDER BY`.
+- E1: гортання сторінками з різним `limit` повертає кожну витрату рівно раз і в тому самому порядку, що й повний обхід, зокрема коли на одну дату кілька витрат; обидві реалізації сховища дають той самий результат.
 - Критерій 9: повторний старт на тій самій БД лишає одну «Інше». Критерій 12: неіснуючий каталог `DB_PATH` і файл з довільними байтами → код виходу `≠ 0`.
 - Критерій 11: повтор з тим самим ключем → один запис; інше тіло → `422`; прострочений ключ (фіксований годинник) → новий запис.
 - Критерій 13: виняток між `UPDATE` і `DELETE` у C4 → стан БД ідентичний до запиту, `500`.
