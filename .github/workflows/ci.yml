@@ -22,6 +22,8 @@ jobs:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - run: bun run check
+      # Типи бібліотек packages/ (ADR 016): у job lint, бо назви jobs — контракт з ruleset.
+      - run: bun run typecheck
       # shellcheck є в образі runner-а (ubuntu-26.04: 0.11.0); якщо зникне — apt-get install тут же (ADR 012).
       - name: shellcheck deploy/*.sh
         run: |
