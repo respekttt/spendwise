@@ -42,6 +42,6 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.5",
     "@stryker-mutator/core": "10.1.1",
-    "typescript": "7.0.2"
+    "typescript": "6.0.3"
   }
 }
