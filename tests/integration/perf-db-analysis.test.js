@@ -43,7 +43,8 @@ test('E1, R1, R2, E2: SQL репозиторіїв, плани з індекса
   expect(typeof report.synchronous).toBe('number');
   const byId = Object.fromEntries(report.queries.map((q) => [q.id, q]));
   expect(Object.keys(byId)).toEqual([
-    'E1',
+    'E1 first page',
+    'E1 cursor page',
     'R1 totalsByCategory',
     'R1 limitsWithSpent',
     'R2 totalsByCategory',
@@ -55,25 +56,35 @@ test('E1, R1, R2, E2: SQL репозиторіїв, плани з індекса
     'E2 I insert',
   ]);
   // Той самий текст SQL, що виконує застосунок.
-  expect(byId.E1.sql).toBe(EXPENSES.list);
+  expect(byId['E1 first page'].sql).toBe(EXPENSES.listFirstPage);
+  expect(byId['E1 cursor page'].sql).toBe(EXPENSES.listPageAfter);
   expect(byId['R1 totalsByCategory'].sql).toBe(EXPENSES.totalsByCategory);
   expect(byId['R1 limitsWithSpent'].sql).toBe(CATEGORIES.limitsWithSpent);
   expect(byId['E2 expenses.sumForCategory'].sql).toBe(EXPENSES.sumForCategory);
 
   // Плани за specs/db.md.
-  expect(byId.E1.indexes).toEqual(['expenses_spent_at']);
-  expect(byId.E1.temp_btree).toEqual([]);
+  for (const e1 of [byId['E1 first page'], byId['E1 cursor page']]) {
+    expect(e1.indexes).toEqual(['expenses_spent_at']);
+    expect(e1.temp_btree).toEqual([]);
+  }
+  expect(byId['E1 first page'].scan).toEqual(['SCAN expenses USING INDEX expenses_spent_at']);
+  expect(byId['E1 cursor page'].plan[0]).toStartWith(
+    'SEARCH expenses USING INDEX expenses_spent_at',
+  );
   expect(byId['R2 totalsByCategory'].indexes).toContain('expenses_spent_at');
   expect(byId['R1 limitsWithSpent'].indexes).toEqual(['expenses_category_spent_at']);
   expect(byId['E2 expenses.sumForCategory'].indexes).toEqual(['expenses_category_spent_at']);
 
-  expect(byId.E1).toMatchObject({ count: 1000, rows: 1000, runs: 5 });
-  expect(byId.E1.bytes).toBeGreaterThan(1000);
+  // Сторінка — 50 рядків з 1000; курсор посередині: після нього лишається половина списку.
+  expect(byId['E1 first page']).toMatchObject({ count: 1000, rows: 50, runs: 5 });
+  expect(byId['E1 cursor page']).toMatchObject({ count: 499, rows: 50, runs: 5 });
+  expect(byId['E1 cursor page'].params).toMatchObject({ limit: 50 });
+  expect(byId['E1 first page'].bytes).toBeGreaterThan(1000);
   expect(byId['R1 totalsByCategory'].count).toBeGreaterThan(0);
   for (const q of report.queries) expect(q.p95_ms).toBeGreaterThanOrEqual(q.median_ms);
 
   for (const q of report.queries) expect(q.first_ms).toBeGreaterThan(0);
-  expect(byId.E1.changes).toBeNull();
+  expect(byId['E1 first page'].changes).toBeNull();
   expect(byId['E2 expenses.insert'].changes).toEqual([1, 1, 1, 1, 1]);
   expectReferenceUnchanged();
 });

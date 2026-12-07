@@ -3,7 +3,7 @@
 // - GET /version кожні 200 мс (послідовно, за розкладом): коди й кожна зміна тіла з часом;
 // - паралельно POST /expenses раз на секунду в «Інше» з унікальним Idempotency-Key;
 //   503 повторюється з тим самим ключем і тілом після Retry-After;
-// - наприкінці GET /expenses: кожна витрата прогону рівно один раз.
+// - наприкінці GET /expenses сторінками по 200 до кінця списку: кожна витрата прогону рівно один раз.
 // Код виходу 0 лише коли все за сценарієм 5, зокрема SHA змінився рівно один раз.
 // Витрати пишуться в БД staging; description = "<позначка прогону> #<n>" дає їх знайти.
 // Імпортує лише node:* — скрипт не залежить від server/.
@@ -14,6 +14,8 @@ const GET_EVERY_MS = 200;
 const POST_EVERY_MS = 1000;
 const TIMEOUT_MS = 5000;
 const MAX_POST_ATTEMPTS = 10;
+// Максимальний limit GET /expenses (контракт API, «Вхідні поля»).
+const PAGE_LIMIT = 200;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const kyivToday = () =>
@@ -85,6 +87,21 @@ async function postExpenses(base, until, categoryId, marker, report) {
   await Promise.all(pending);
 }
 
+/** Увесь список: сторінки за курсором останнього елемента, доки сторінка не коротша за ліміт. */
+async function listAll(base) {
+  const all = [];
+  let cursor = '';
+  for (;;) {
+    const res = await request(`${base}/expenses?limit=${PAGE_LIMIT}${cursor}`);
+    if (res.status !== 200) throw new Error(`GET /expenses → ${res.status}`);
+    const page = JSON.parse(res.body);
+    all.push(...page);
+    if (page.length < PAGE_LIMIT) return all;
+    const last = page.at(-1);
+    cursor = `&before_date=${last.spent_at}&before_id=${last.id}`;
+  }
+}
+
 /**
  * @param {{ url: string, seconds: number }} options
  * @returns {Promise<object>} звіт; `ok` — усі умови сценарію 5
@@ -106,10 +123,8 @@ export async function runCheck({ url, seconds }) {
     postExpenses(base, until, other.id, marker, post),
   ]);
 
-  const list = await request(`${base}/expenses`);
-  if (list.status !== 200) throw new Error(`GET /expenses → ${list.status}`);
   const stored = new Map();
-  for (const e of JSON.parse(list.body)) {
+  for (const e of await listAll(base)) {
     if (e.description.startsWith(`${marker} #`)) count(stored, e.description);
   }
   const notOnce = post.sent

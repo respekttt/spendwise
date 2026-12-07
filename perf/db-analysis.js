@@ -2,7 +2,8 @@
 //   bun perf/db-analysis.js --db <файл> [--today YYYY-MM-DD] [--month YYYY-MM] [--runs 100]
 //   … --volume <том>   локально: в одноразовому контейнері з IMAGE (прагми — як в образі),
 //                      --db — шлях у томі відносно /data, наприклад perf/perf-M-42.db
-// Для E1, R1 (обидва запити), R2 і запитів E2 (з I): EXPLAIN QUERY PLAN, COUNT(*) з тією самою
+// Для E1 (перша сторінка й сторінка за курсором із середини списку, limit 50; ADR 016), R1 (обидва
+// запити), R2 і запитів E2 (з I): EXPLAIN QUERY PLAN, COUNT(*) з тією самою
 // умовою, `runs` виконань all() підготовленого запиту (медіана, p95), рядки й байти JSON.stringify,
 // PRAGMA journal_mode і synchronous. SQL — той самий об'єкт SQL, що в server/repositories/sqlite/.
 // Аналіз — на копії еталона поруч (<БД>.analysis) після зсуву ключів (spec 4.3), як перед прогоном;
@@ -22,6 +23,8 @@ import { percentile } from './stats.js';
 
 /** TTL ключів ідемпотентності (ADR 010), як cutoff у server/services/idempotency.js. */
 const TTL_MS = 24 * 60 * 60 * 1000;
+/** Ліміт сторінки E1 за замовчуванням (контракт API, «Вхідні поля»). */
+const E1_LIMIT = 50;
 
 /** Попередній місяць відносно `today`: повний місяць даних. */
 export function previousMonth(today) {
@@ -41,12 +44,28 @@ export function queries(db, { today, month, now }) {
     .query('SELECT id FROM categories WHERE limit_amount IS NOT NULL ORDER BY id LIMIT 1')
     .get()?.id;
   const cutoff = new Date(now.getTime() - TTL_MS).toISOString();
+  // Курсор — витрата посередині списку; OFFSET лише тут, щоб її знайти, а не в застосунку.
+  const middle = db
+    .query(
+      'SELECT spent_at, id FROM expenses ORDER BY spent_at DESC, id DESC LIMIT 1 OFFSET (SELECT COUNT(*) / 2 FROM expenses)',
+    )
+    .get();
   return [
     {
-      id: 'E1',
-      sql: EXPENSES.list,
+      id: 'E1 first page',
+      sql: EXPENSES.listFirstPage,
       count: 'SELECT COUNT(*) AS n FROM expenses',
-      params: () => ({}),
+      params: () => ({ limit: E1_LIMIT }),
+    },
+    {
+      id: 'E1 cursor page',
+      sql: EXPENSES.listPageAfter,
+      count: 'SELECT COUNT(*) AS n FROM expenses WHERE (spent_at, id) < ($before_date, $before_id)',
+      params: () => ({
+        before_date: middle?.spent_at ?? today,
+        before_id: middle?.id ?? 0,
+        limit: E1_LIMIT,
+      }),
     },
     {
       id: 'R1 totalsByCategory',

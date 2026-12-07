@@ -5,8 +5,6 @@ import { sqliteTimestamp } from '../../core/time.js';
 const COLUMNS = 'id, category_id, amount, description, spent_at, created_at';
 
 export const SQL = {
-  // shortcut: лише для perf/db-analysis.js до його переходу на сторінки E1 — прибрати разом з ним.
-  list: `SELECT ${COLUMNS} FROM expenses ORDER BY spent_at DESC, id DESC`,
   // E1: перша сторінка й наступна — різні запити, щоб умова курсора не псувала план (db.md).
   listFirstPage: `SELECT ${COLUMNS} FROM expenses ORDER BY spent_at DESC, id DESC LIMIT $limit`,
   listPageAfter: `SELECT ${COLUMNS} FROM expenses WHERE (spent_at, id) < ($before_date, $before_id)
